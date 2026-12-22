@@ -10,6 +10,7 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 | `yolo-personn/<camera>/<categorie>/state` | `ON` / `OFF` | oui |
 | `yolo-personn/<camera>/<categorie>/attributes` | JSON du dernier événement | oui |
 | `yolo-personn/<camera>/event` | JSON au début et à la fin d'une présence | non |
+| `yolo-personn/<camera>/plate` | JSON d'une plaque lue | non |
 
 ```json
 {
@@ -32,10 +33,35 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 - Après une coupure du broker, les états courants sont republiés ; les événements manqués ne le sont pas.
 - Un client doit ignorer les champs qu'il ne connaît pas.
 
+## Plaques
+
+```json
+{
+  "schema": 1,
+  "id": "8143b4b68180",
+  "camera": "portail",
+  "camera_name": "Portail",
+  "plate": "1ABC234",
+  "complete": true,
+  "confidence": 0.95,
+  "readings": 5,
+  "known": true,
+  "name": "Maman",
+  "group": "famille",
+  "seen_at": "2026-01-15T08:30:00+01:00"
+}
+```
+
+- Un message par passage : dès que la plaque est sûre, sinon au départ du véhicule.
+- `?` remplace un caractère incertain (deux au plus) ; `complete` vaut alors `false`.
+- `name` et `group` valent `null` si le véhicule n'est pas enregistré, ou si une lecture partielle peut en
+  désigner plusieurs.
+- Ne pas ouvrir un portail sur cette seule information : une plaque se copie avec une feuille imprimée.
+
 ## Home Assistant
 
 Mettre `mqtt.discovery.enabled: true` : un appareil par caméra et un capteur binaire par catégorie sont créés
-automatiquement. Repasser à `false` puis relancer l'application les supprime.
+automatiquement, plus un capteur « Plaque » pour les caméras qui les lisent. Repasser à `false` puis relancer l'application les supprime.
 
 ## Jeedom
 

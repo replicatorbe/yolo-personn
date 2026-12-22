@@ -2,9 +2,9 @@
 
 Détection de **personnes**, d'**animaux** et de **véhicules** sur des caméras de vidéosurveillance
 existantes, avec publication des résultats en **MQTT** pour Home Assistant, Jeedom ou tout autre
-client. La lecture des plaques d'immatriculation est prévue dans un second temps.
+client. Lecture des plaques d'immatriculation en option.
 
-> Première version : détection et MQTT. Plaques et interface web ne sont pas encore disponibles.
+> Détection, MQTT et plaques fonctionnent. L'interface web n'est pas encore disponible.
 
 ## Principes
 
@@ -22,6 +22,7 @@ flux RTSP → mouvement → YOLO → suivi et zones → présence → MQTT
 - Un objet est confirmé sur plusieurs images avant d'être signalé.
 - Un véhicule garé ou une statue d'animal, qui n'ont jamais bougé, ne sont pas signalés.
 - Un véhicule qui se gare n'est plus « présent » après `rest_after_s` ; son départ est un nouvel événement.
+- Une caméra motorisée qui tourne ne fait pas passer un objet immobile pour un objet qui bouge.
 - Aucune image n'est enregistrée.
 
 ## Installation
@@ -50,14 +51,33 @@ Sur un Mac, empêcher la mise en veille : `caffeinate -is uv run yolo-personn ru
 Les messages, Home Assistant et Jeedom sont décrits dans [docs/mqtt.md](docs/mqtt.md). Protéger le broker par
 un mot de passe : ces messages disent quand un lieu est occupé.
 
+## Plaques (option)
+
+```bash
+uv sync --extra plates
+```
+
+Ajouter `plates: true` et le flux principal (HD) à la caméra concernée, voir `config/config.example.yaml`.
+La plaque doit faire environ 100 pixels de large : une vue générale de la rue ne suffit pas.
+
+```bash
+uv run yolo-personn vehicles add 1-ABC-234 "Maman" --group famille
+uv run yolo-personn vehicles list
+uv run yolo-personn passages --from 2026-01-10 --to 2026-01-12              # tous les passages
+uv run yolo-personn passages --from 2026-01-10T22:00 --unknown --csv nuit.csv
+uv run yolo-personn passages --plate "AB?23"                                # morceau de plaque
+```
+
+Les passages sont gardés dans `data/plates.db` pendant `plates.retention_days` jours (0 : sans limite).
+
 ## Architecture (MVC)
 
 | Couche | Dossier | Rôle |
 |---|---|---|
-| Modèles | `yolo_personn/models/` | domaine et géométrie des zones |
+| Modèles | `yolo_personn/models/` | domaine, zones, plaques et base SQLite |
 | Vues | `yolo_personn/views/` | format des messages MQTT |
 | Contrôleurs | `yolo_personn/controllers/` | boucle d'une caméra |
-| Services | `yolo_personn/services/` | vidéo, mouvement, détection, suivi, présence, transport MQTT |
+| Services | `yolo_personn/services/` | vidéo, mouvement, détection, suivi, présence, plaques, transport MQTT |
 
 ## Développement
 
@@ -70,7 +90,7 @@ uv run ruff check . && uv run ruff format --check .
 ## Feuille de route
 
 1. Détection des personnes, animaux et véhicules, publication MQTT (disponible)
-2. Plaques : véhicules connus, historique des passages, liste sur une période
+2. Plaques : véhicules connus, historique des passages, liste sur une période (disponible)
 3. Interface web et tracé des zones
 4. Affinage du modèle
 
