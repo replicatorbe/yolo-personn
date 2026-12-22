@@ -1,0 +1,40 @@
+# Méthode et outillage : locaux, non publiés
+/specs/
+/.specify/
+/.agent/
+
+# Secrets et configuration réelle
+.env
+.env.*
+!.env.example
+*.env
+/config/*
+!/config/*.example.yaml
+*.pem
+*.key
+
+# Données : images, base, plaques, modèles
+/data/
+/datasets/
+/runs/
+/models/
+*.db
+*.sqlite*
+*.pt
+*.onnx
+*.mlpackage/
+*.jpg
+*.jpeg
+*.mp4
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+.DS_Store
