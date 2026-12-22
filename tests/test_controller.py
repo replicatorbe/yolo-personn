@@ -155,3 +155,17 @@ def test_plate_is_recorded_identified_published_and_never_logged(caplog):
     assert not message.retain
     assert (body["plate"], body["complete"], body["name"]) == ("1ABC23?", False, "Maman")
     assert "plaque lue (connue)" in caplog.text and "1ABC" not in caplog.text
+
+
+def test_turning_camera_is_not_confused_with_a_passing_object():
+    noise = np.random.default_rng(1).integers(0, 255, (36, 44, 3), np.uint8)
+    scene = cv2.resize(noise, (704, 576), interpolation=cv2.INTER_CUBIC)
+    motion = MotionDetector()
+    motion.update(scene)
+    assert motion.update(np.roll(scene, 20, axis=1)).scene_changed
+
+    motion = MotionDetector()
+    for x in (50, 90, 130):
+        image = scene.copy()
+        image[200:450, x : x + 250] = scene[50:300, 300:550]
+        assert not motion.update(image).scene_changed
