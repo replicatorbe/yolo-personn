@@ -1,0 +1,113 @@
+"""Lecture de plaque dans une zone fixe, par exemple une place de parking vue du dessus.
+
+Le détecteur de véhicules ne reconnaît pas une voiture vue ainsi : la lecture est déclenchée par un
+changement durable de la zone (quelque chose est arrivé), pas par le suivi d'un objet.
+"""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from yolo_personn.config import PlateAreaConfig
+from yolo_personn.models.plates import Passage, PlateReading, vote
+from yolo_personn.services.plate_reader import PlateReader
+from yolo_personn.services.plate_session import SURE_READINGS
+from yolo_personn.services.tracker import Track
+
+THUMB = (96, 96)
+PIXEL_DELTA = 25
+MOVING = 0.04  # part de la zone qui change d'une image à l'autre
+CHANGED = 0.15  # part de la zone qui diffère de l'état calme précédent
+CALM_S = 2.0
+READ_FOR_S = 60.0  # au-delà (nuit), renoncer : une lecture au matin aurait une heure fausse
+READ_EVERY_S = 0.4
+ROTATIONS = {
+    90: cv2.ROTATE_90_CLOCKWISE,
+    180: cv2.ROTATE_180,
+    270: cv2.ROTATE_90_COUNTERCLOCKWISE,
+}
+
+
+def _difference(a: np.ndarray, b: np.ndarray) -> float:
+    return float(np.count_nonzero(cv2.absdiff(a, b) > PIXEL_DELTA)) / a.size
+
+
+class PlateAreaCollector:
+    def __init__(
+        self, camera_id: str, reader: PlateReader, min_width: float, formats: list[str], area: PlateAreaConfig
+    ):
+        self._camera_id = camera_id
+        self._reader = reader
+        self._min_width = min_width
+        self._formats = formats
+        self._area = area
+        self._previous: np.ndarray | None = None
+        self._calm: np.ndarray | None = None  # dernier état sans mouvement
+        self._moved_at = float("-inf")
+        self._moved = False
+        self._read_until = float("-inf")
+        self._last_read = float("-inf")
+        self._readings: list[PlateReading] = []
+
+    def reset_scene(self) -> None:
+        """Éclairage ou cadrage changé : le prochain état calme devient la référence, sans passage."""
+        self._previous = self._calm = None
+        self._moved = False
+        self._stop_reading()
+
+    def _stop_reading(self) -> None:
+        self._read_until = float("-inf")
+        self._readings = []
+
+    def _crop(self, image: np.ndarray) -> np.ndarray:
+        height, width = image.shape[:2]
+        x1, y1, x2, y2 = self._area.box
+        return image[int(y1 * height) : int(y2 * height), int(x1 * width) : int(x2 * width)]
+
+    def _straighten(self, crop: np.ndarray) -> np.ndarray:
+        if self._area.rotate:
+            crop = cv2.rotate(crop, ROTATIONS[self._area.rotate])
+        if self._area.squeeze < 1:
+            size = (round(crop.shape[1] * self._area.squeeze), crop.shape[0])
+            crop = cv2.resize(crop, size, interpolation=cv2.INTER_AREA)
+        return crop
+
+    def update(self, image: np.ndarray, tracks: list[Track], ts: float) -> list[Passage]:
+        crop = self._crop(image)
+        thumb = cv2.cvtColor(cv2.resize(crop, THUMB, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        previous, self._previous = self._previous, thumb
+        if previous is not None and _difference(previous, thumb) > MOVING:
+            self._moved, self._moved_at = True, ts
+            self._stop_reading()
+            return []
+        if ts - self._moved_at < CALM_S:
+            return []
+        if self._moved and self._calm is not None and _difference(self._calm, thumb) > CHANGED:
+            self._read_until = ts + READ_FOR_S  # l'état a changé pour de bon, ce n'est pas un simple passant
+        self._moved = False
+        self._calm = thumb  # suit aussi la lumière du jour
+        return self._read(crop, ts)
+
+    def _read(self, crop: np.ndarray, ts: float) -> list[Passage]:
+        if self._read_until == float("-inf"):
+            return []
+        if ts > self._read_until:
+            return self.close()
+        if ts - self._last_read < READ_EVERY_S:
+            return []
+        self._last_read = ts
+        reading = self._reader.read(self._straighten(crop))
+        if reading is not None and reading.width >= self._min_width:
+            self._readings.append(reading)
+        result = vote(self._readings, self._formats)
+        if result is not None and result.complete and result.readings >= SURE_READINGS:
+            return self.close()
+        return []
+
+    def close(self) -> list[Passage]:
+        result = vote(self._readings, self._formats)
+        self._stop_reading()
+        if result is None:
+            return []
+        return [Passage(self._camera_id, self._moved_at, result.plate, result.confidence, result.readings)]

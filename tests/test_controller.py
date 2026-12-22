@@ -127,6 +127,8 @@ def test_unreachable_stream_reports_offline_without_leaking_the_url(caplog):
 
 
 class OnePlate:
+    def reset_scene(self): ...
+
     def update(self, image, tracks, ts):
         return []
 

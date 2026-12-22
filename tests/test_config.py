@@ -29,11 +29,12 @@ def write(tmp_path, text):
 
 def test_example_is_valid_and_overrides_defaults():
     config = load_config(EXAMPLE)
-    entree, portail, jardin = config.cameras
+    entree, portail, jardin, parking = config.cameras
     assert portail.plates and not entree.plates
     assert entree.confidence[Category.PERSON] == 0.45 and entree.fps == 4
     assert Category.VEHICLE not in jardin.confidence
     assert config.mqtt.username is None and config.mqtt.password is None
+    assert parking.plate_area.rotate == 90
 
 
 def test_password_is_quoted_in_url_and_hidden_in_repr():
@@ -66,6 +67,8 @@ def test_missing_variable_is_named(monkeypatch):
         "mqtt: {host: h}\ncameras: [{id: a/b, name: A, url: u}]",
         "mqtt: {host: h}\ncameras: [{id: a, name: A, url: u, plates: true, confidence: {person: 0.5}}]",
         "mqtt: {host: h}\nweb: {host: 0.0.0.0}\ncameras: [{id: a, name: A, url: u}]",
+        "mqtt: {host: h}\ncameras: [{id: a, name: A, url: u, plate_area: {box: [0, 0, 1, 1]}}]",
+        "mqtt: {host: h}\ncameras: [{id: a, name: A, url: u, plates: true, plate_area: {box: [1, 0, 0, 1]}}]",
         "mqtt: [",
     ],
 )

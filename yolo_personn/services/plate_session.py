@@ -42,6 +42,9 @@ class PlateCollector:
         self._sessions: dict[int, _Session] = {}
         self._recent: list[Passage] = []
 
+    def reset_scene(self) -> None:
+        """Rien à oublier : le suivi, qui fournit les objets, est déjà réinitialisé."""
+
     def update(self, image: np.ndarray, tracks: list[Track], ts: float) -> list[Passage]:
         """`tracks` : objets confirmés et en mouvement sur cette image."""
         passages = []

@@ -19,6 +19,7 @@ from yolo_personn.services.motion import MotionDetector
 from yolo_personn.services.mqtt import Transport
 from yolo_personn.services.photo_session import PhotoCollector
 from yolo_personn.services.photo_store import PhotoStore
+from yolo_personn.services.plate_area import PlateAreaCollector
 from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.presence import PresenceEngine
 from yolo_personn.services.tracker import Tracker
@@ -39,7 +40,7 @@ class CameraController:
         transport: Transport,
         view: MqttView,
         repository: Repository,
-        plates: PlateCollector | None = None,
+        plates: PlateCollector | PlateAreaCollector | None = None,
         store: PhotoStore | None = None,
         record: bool = True,
     ):
@@ -103,6 +104,8 @@ class CameraController:
         motion = self._motion.update(frame.image)
         if motion.scene_changed:
             self._tracker.reset_scene()
+            if self._plates is not None:
+                self._plates.reset_scene()
         due = frame.ts - self._last_analysis >= HEARTBEAT_S
         if not (motion.moving or due or self._tracker.pending):
             return

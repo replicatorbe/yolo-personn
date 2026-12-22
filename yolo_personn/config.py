@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 import yaml
@@ -123,12 +123,28 @@ class CameraSettings(Model):
         return int(w) / int(h)
 
 
+class PlateAreaConfig(Model):
+    """Zone fixe où lire une plaque, redressée avant lecture."""
+
+    box: tuple[Fraction, Fraction, Fraction, Fraction]  # gauche, haut, droite, bas
+    rotate: Literal[0, 90, 180, 270] = 0  # sens horaire, pour remettre la plaque à l'horizontale
+    squeeze: float = Field(1.0, ge=0.3, le=1)  # resserre une plaque étirée par une vue plongeante
+
+    @model_validator(mode="after")
+    def _ordered(self) -> PlateAreaConfig:
+        x1, y1, x2, y2 = self.box
+        if x2 - x1 < 0.02 or y2 - y1 < 0.02:
+            raise ValueError("box : attendu [gauche, haut, droite, bas]")
+        return self
+
+
 class CameraConfig(CameraSettings):
     id: str = Field(pattern=r"^[a-z0-9_-]+$")
     name: str
     url: str = Field(repr=False, min_length=1)
     enabled: bool = True
     plates: bool = False
+    plate_area: PlateAreaConfig | None = None
     zones: ZonesConfig = ZonesConfig()
 
 
@@ -157,7 +173,9 @@ class Config(Model):
             raise ValueError("deux caméras ont le même identifiant")
         if not any(c.enabled for c in self.cameras):
             raise ValueError("aucune caméra activée")
-        if any(c.plates and Category.VEHICLE not in c.confidence for c in self.cameras):
+        if any(c.plate_area and not c.plates for c in self.cameras):
+            raise ValueError("plate_area demande aussi plates: true")
+        if any(c.plates and not c.plate_area and Category.VEHICLE not in c.confidence for c in self.cameras):
             raise ValueError("une caméra « plates » doit détecter la catégorie vehicle")
         return self
 

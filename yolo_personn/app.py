@@ -14,6 +14,7 @@ from yolo_personn.models.repository import Repository
 from yolo_personn.services.detector import Detector, YoloDetector
 from yolo_personn.services.mqtt import ConsoleTransport, MqttTransport, Transport
 from yolo_personn.services.photo_store import PhotoStore
+from yolo_personn.services.plate_area import PlateAreaCollector
 from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.video import LiveSource
 from yolo_personn.services.web_server import WebServer
@@ -27,7 +28,9 @@ def make_view(config: Config) -> MqttView:
     return MqttView(config.mqtt.base_topic, config.mqtt.discovery.prefix)
 
 
-def make_collectors(config: Config, cameras: list[CameraConfig]) -> dict[str, PlateCollector]:
+def make_collectors(
+    config: Config, cameras: list[CameraConfig]
+) -> dict[str, PlateCollector | PlateAreaCollector]:
     """Un collecteur par caméra « plates » ; le lecteur, lourd, n'est chargé que s'il sert."""
     cameras = [c for c in cameras if c.plates]
     if not cameras:
@@ -39,7 +42,12 @@ def make_collectors(config: Config, cameras: list[CameraConfig]) -> dict[str, Pl
     except ImportError:
         raise ConfigError("lecture des plaques non installée : uv sync --extra plates") from None
     p = config.plates
-    return {c.id: PlateCollector(c.id, reader, p.min_width, p.formats) for c in cameras}
+    return {
+        c.id: PlateAreaCollector(c.id, reader, p.min_width, p.formats, c.plate_area)
+        if c.plate_area
+        else PlateCollector(c.id, reader, p.min_width, p.formats)
+        for c in cameras
+    }
 
 
 class App:
