@@ -26,6 +26,18 @@ LABELS: dict[str, tuple[Category, str]] = {
 }
 
 
+SAME_OBJECT_IOU = 0.7
+
+
+def merge_duplicates(detections: list[Detection]) -> list[Detection]:
+    """Un même véhicule est parfois rendu deux fois, « car » et « truck » : garder le plus sûr."""
+    kept: list[Detection] = []
+    for d in sorted(detections, key=lambda d: d.confidence, reverse=True):
+        if not any(d.category is k.category and d.box.iou(k.box) >= SAME_OBJECT_IOU for k in kept):
+            kept.append(d)
+    return kept
+
+
 class Detector(Protocol):
     def detect(self, image: np.ndarray, min_confidence: float) -> list[Detection]: ...
 
@@ -73,4 +85,4 @@ class YoloDetector:
         for x1, y1, x2, y2, confidence, cls in rows:
             category, label = LABELS[result.names[int(cls)]]
             detections.append(Detection(category, label, confidence, Box(x1, y1, x2, y2)))
-        return detections
+        return merge_duplicates(detections)
