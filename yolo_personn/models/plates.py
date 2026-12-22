@@ -7,6 +7,8 @@ import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
+from yolo_personn.models.domain import Box
+
 UNKNOWN = "?"
 # Confusions courantes de l'OCR, corrigées seulement quand le format impose une lettre ou un chiffre
 TO_LETTER = {"0": "O", "1": "I", "2": "Z", "4": "A", "5": "S", "6": "G", "7": "T", "8": "B"}
@@ -25,6 +27,7 @@ class PlateReading:
     text: str
     confidences: tuple[float, ...]
     width: float
+    box: Box | None = None  # position dans l'image lue
 
 
 @dataclass(frozen=True, slots=True)

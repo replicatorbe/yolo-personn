@@ -1,7 +1,7 @@
 import numpy as np
 from helpers import det
 
-from yolo_personn.models.domain import Category
+from yolo_personn.models.domain import Box, Category
 from yolo_personn.models.plates import PlateReading
 from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.tracker import Track
@@ -66,3 +66,39 @@ def test_crop_stays_inside_the_image():
     reader = FakeReader("")
     feed(PlateCollector("cam", reader, 60, FORMATS), car(x=-20, y=300, w=900, h=300), 1)
     assert reader.shapes == [(115, 800, 3)]
+
+
+class PlacedReader:
+    """Plaque à une position donnée dans l'image, quel que soit le cadre du véhicule."""
+
+    def __init__(self, positions):
+        self.positions, self.track = iter(positions), None
+
+    def read(self, vehicle):
+        x, left, top = next(self.positions), max(0, self.track.box.x1 * 1.0), self.track.box.y1
+        dx, dy = (self.track.box.x2 - left) * 0.05, (self.track.box.y2 - top) * 0.05
+        ox, oy = max(0, int(left - dx)), int(top - dy)
+        return PlateReading("1ABC234", (0.98,) * 7, 80, Box(x - ox, 150 - oy, x + 80 - ox, 170 - oy))
+
+
+def drive(positions, step):
+    reader = PlacedReader(positions)
+    collector, passages = PlateCollector("cam", reader, 60, FORMATS), []
+    track = reader.track = Track(Category.VEHICLE, 0)
+    for i in range(len(positions)):
+        track.add(det(Category.VEHICLE, x=100, y=100, w=300 + i * step, h=200), i * 0.25, 120)
+        passages += collector.update(IMAGE, [track], i * 0.25)
+    return passages + collector.close()
+
+
+def test_plate_of_a_parked_car_behind_is_not_given_to_the_passing_car():
+    assert drive([150] * 12, step=10) == []
+
+
+def test_plate_of_a_moving_or_stopped_car_is_kept():
+    assert len(drive([150 + i * 10 for i in range(12)], step=10)) == 1
+    assert len(drive([150] * 12, step=0)) == 1
+
+
+def test_plate_cut_by_the_edge_is_ignored():
+    assert drive([0] * 12, step=0) == [] and drive([720] * 12, step=0) == []

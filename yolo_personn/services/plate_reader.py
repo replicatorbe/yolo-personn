@@ -7,6 +7,7 @@ from typing import Protocol
 
 import numpy as np
 
+from yolo_personn.models.domain import Box
 from yolo_personn.models.plates import PlateReading, clean
 
 
@@ -41,8 +42,9 @@ class AlprReader:
             width = float(box.x2 - box.x1)
             if best is not None and width <= best.width:
                 continue
+            position = Box(float(box.x1), float(box.y1), float(box.x2), float(box.y2))
             raw, confidence = result.ocr.text.upper(), result.ocr.confidence
             values = [float(confidence)] * len(raw) if np.ndim(confidence) == 0 else list(confidence)
             kept = [(c, float(p)) for c, p in zip(raw, values, strict=False) if clean(c)]
-            best = PlateReading("".join(c for c, _ in kept), tuple(p for _, p in kept), width)
+            best = PlateReading("".join(c for c, _ in kept), tuple(p for _, p in kept), width, position)
         return best

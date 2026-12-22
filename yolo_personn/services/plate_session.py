@@ -15,6 +15,10 @@ GONE_S = 2.0
 SURE_READINGS = 5  # plaque complète et assez de lectures : publiée sans attendre le départ
 REPEAT_S = 60.0  # un véhicule perdu puis retrouvé par le suivi reste le même passage
 MARGIN = 0.05
+EDGE = 2  # pixels : une plaque coupée par le bord perd des caractères et passerait pour une autre
+# La plaque d'une voiture garée peut apparaître dans le cadre d'une voiture qui passe devant.
+VEHICLE_MOVED = 0.4  # déplacement du cadre du véhicule, en largeurs de plaque
+PLATE_STILL = 0.1
 
 
 @dataclass(slots=True)
@@ -22,15 +26,31 @@ class _Session:
     track_id: int
     last_ts: float
     readings: list[PlateReading] = field(default_factory=list)
+    places: list[tuple[Box, Box]] = field(default_factory=list)  # (véhicule, plaque) dans l'image
     done: bool = False
 
 
-def _crop(image: np.ndarray, box: Box) -> np.ndarray:
+def _area(image: np.ndarray, box: Box) -> tuple[int, int, int, int]:
     height, width = image.shape[:2]
     dx, dy = (box.x2 - box.x1) * MARGIN, (box.y2 - box.y1) * MARGIN
     x1, x2 = max(0, int(box.x1 - dx)), min(width, int(box.x2 + dx))
     y1, y2 = max(0, int(box.y1 - dy)), min(height, int(box.y2 + dy))
-    return image[y1:y2, x1:x2]
+    return x1, y1, x2, y2
+
+
+def _spread(values: list[float]) -> float:
+    return max(values) - min(values)
+
+
+def _foreign(places: list[tuple[Box, Box]]) -> bool:
+    """Vrai si la plaque ne bouge pas alors que le cadre du véhicule bouge."""
+    if len(places) < 2:
+        return False
+    vehicles, plates = zip(*places, strict=True)
+    width = max(p.x2 - p.x1 for p in plates)
+    plate = max(_spread([p.center[0] for p in plates]), _spread([p.center[1] for p in plates]))
+    vehicle = max(_spread([getattr(v, side) for v in vehicles]) for side in ("x1", "y1", "x2", "y2"))
+    return plate < PLATE_STILL * width and vehicle > VEHICLE_MOVED * width
 
 
 class PlateCollector:
@@ -58,9 +78,16 @@ class PlateCollector:
             session.last_ts = ts
             if session.done or track.box.x2 - track.box.x1 < self._min_width:
                 continue
-            reading = self._reader.read(_crop(image, track.box))
+            x1, y1, x2, y2 = _area(image, track.box)
+            reading = self._reader.read(image[y1:y2, x1:x2])
             if reading is None or reading.width < self._min_width:
                 continue
+            if reading.box is not None:
+                b = reading.box
+                plate = Box(b.x1 + x1, b.y1 + y1, b.x2 + x1, b.y2 + y1)
+                if plate.x1 <= EDGE or plate.x2 >= image.shape[1] - EDGE:
+                    continue
+                session.places.append((track.box, plate))
             session.readings.append(reading)
             passages += self._conclude(session, final=False)
         for key, session in list(self._sessions.items()):
@@ -75,6 +102,9 @@ class PlateCollector:
 
     def _conclude(self, session: _Session, final: bool) -> list[Passage]:
         if session.done:
+            return []
+        if _foreign(session.places):
+            session.readings, session.places = [], []
             return []
         result = vote(session.readings, self._formats)
         if result is None or not (final or (result.complete and result.readings >= SURE_READINGS)):
