@@ -8,6 +8,7 @@ from yolo_personn.config import CameraConfig, WebConfig
 from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.controllers.web_controller import create_app
 from yolo_personn.models.domain import Category, PresenceEvent, Sighting
+from yolo_personn.models.parking import SpotChange
 from yolo_personn.models.plates import Passage, Vehicle
 from yolo_personn.models.repository import Repository
 from yolo_personn.services.photo_store import PhotoStore
@@ -121,3 +122,16 @@ def test_password_protects_everything(site):
     assert client.get("/", auth=("admin", "nope")).status_code == 401
     assert client.get("/", headers={"Authorization": "Basic %%%"}).status_code == 401
     assert client.get("/", auth=("admin", "pässword".encode())).status_code == 200
+
+
+def test_outing_is_one_card_with_departure(site):
+    client = site()
+    for at in (5000, 5030, 5060):
+        site.repository.add_sighting(
+            Sighting("cam", Category.PERSON, "person", 0.9, at, at + 5, photo="x.jpg")
+        )
+    site.repository.add_spot_change(SpotChange("cam", "Place <1>", False, 5100))
+    text = client.get("/passages").text
+    assert text.count('class="outing"') == 1 and "3 photos" in text and "Départ Place &lt;1&gt;" in text
+    assert 'class="outing"' not in client.get("/passages?detail=1").text
+    assert "Départ" not in client.get("/passages?categorie=person").text

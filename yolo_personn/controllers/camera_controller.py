@@ -13,7 +13,7 @@ from yolo_personn.config import CameraConfig
 from yolo_personn.models.alerts import AlertBook
 from yolo_personn.models.domain import Category, Detection, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
-from yolo_personn.models.parking import SpotState
+from yolo_personn.models.parking import SpotChange, SpotState
 from yolo_personn.models.plates import Passage
 from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.detector import Detector
@@ -194,6 +194,9 @@ class CameraController:
                     "occupée" if state.occupied else "vide",
                     watcher.grain,
                 )
+                if self._record and state.since is not None:
+                    change = SpotChange(self._config.id, state.name, state.occupied, state.since)
+                    self._repository.add_spot_change(change)
                 self._transport.send(self._view.spot(self._config.id, self._config.name, state))
 
     def _alert(self, ts: float) -> None:

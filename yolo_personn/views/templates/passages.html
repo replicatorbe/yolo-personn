@@ -1,4 +1,16 @@
 {% extends "base.html" %}
+{% macro card(v) %}
+  <li>
+    {% if v.photo_id %}<a href="/photos/{{ v.photo_id }}.jpg"><img src="/photos/{{ v.photo_id }}.jpg"{% if v.label == "person" %} class="person"{% endif %} alt="{{ (v.label or 'objet')|fr }}" loading="lazy"></a>
+    {% else %}<div class="nophoto">Sans photo</div>{% endif %}
+    <time>{{ v.at|moment }}</time>
+    <span class="muted">{{ cameras.get(v.camera_id, v.camera_id) }}{% if v.label %}, {{ v.label|fr }}{% endif %}</span>
+    {% if v.plate %}<span class="plate">{{ v.plate }}</span>
+      {% if v.vehicle %}<strong>{{ v.vehicle.name }}</strong>
+      {% elif "?" not in v.plate %}<a href="/vehicules?plaque={{ v.plate }}">Donner un nom</a>{% endif %}
+    {% endif %}
+  </li>
+{% endmacro %}
 {% block title %}Passages{% endblock %}
 {% block main %}
 <h1>Passages</h1>
@@ -13,22 +25,27 @@
   </select></label>
   <label>Plaque <input name="plaque" value="{{ q.get('plaque', '') }}" placeholder="AB?23" autocomplete="off"></label>
   <label class="check"><input type="checkbox" name="inconnus" value="1"{% if q.get("inconnus") %} checked{% endif %}> Non enregistrés</label>
+  <label class="check"><input type="checkbox" name="detail" value="1"{% if q.get("detail") %} checked{% endif %}> Sans regrouper</label>
   <button>Chercher</button>
   <a href="/passages.csv?{{ query }}">Exporter en CSV</a>
 </form>
 {% if rows %}
 <ul class="gallery">
-  {% for v in rows %}
-  <li>
-    {% if v.photo_id %}<a href="/photos/{{ v.photo_id }}.jpg"><img src="/photos/{{ v.photo_id }}.jpg" alt="{{ (v.label or 'objet')|fr }}" loading="lazy"></a>
-    {% else %}<div class="nophoto">Sans photo</div>{% endif %}
-    <time>{{ v.at|moment }}</time>
-    <span class="muted">{{ cameras.get(v.camera_id, v.camera_id) }}{% if v.label %}, {{ v.label|fr }}{% endif %}</span>
-    {% if v.plate %}<span class="plate">{{ v.plate }}</span>
-      {% if v.vehicle %}<strong>{{ v.vehicle.name }}</strong>
-      {% elif "?" not in v.plate %}<a href="/vehicules?plaque={{ v.plate }}">Donner un nom</a>{% endif %}
-    {% endif %}
+  {% for o in rows %}
+  {% if o.visits|length == 1 and not o.changes %}{{ card(o.visits[0]) }}{% else %}
+  <li class="outing">
+    <details>
+      <summary>
+        {% if o.cover %}<img src="/photos/{{ o.cover.photo_id }}.jpg"{% if o.cover.label == "person" %} class="person"{% endif %} alt="" loading="lazy">
+        {% else %}<span class="nophoto">Sans photo</span>{% endif %}
+        {% for c in o.changes %}<strong>{{ "Arrivée" if c.occupied else "Départ" }} {{ c.name }}, {{ c.at|clock }}</strong>{% endfor %}
+        <time>{{ o.start|moment }}{% if o.end|clock != o.start|clock %} à {{ o.end|clock }}{% endif %}</time>
+        <span class="muted">{{ o.photos }} photo{{ "s" if o.photos > 1 }}{% if o.cameras > 1 %}, {{ o.cameras }} caméras{% endif %}{% if o.vehicles %}, {{ o.vehicles|join(", ") }}{% endif %}</span>
+      </summary>
+      <ul class="gallery">{% for v in o.visits %}{{ card(v) }}{% endfor %}</ul>
+    </details>
   </li>
+  {% endif %}
   {% endfor %}
 </ul>
 {% include "_pager.html" %}

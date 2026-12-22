@@ -21,6 +21,7 @@ from yolo_personn.config import WebConfig, ZonesConfig
 from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.models.domain import Category
 from yolo_personn.models.geometry import ZoneFilter
+from yolo_personn.models.outings import Outing, group
 from yolo_personn.models.period import parse_end, parse_start
 from yolo_personn.models.plates import MIN_LENGTH, Vehicle, clean
 from yolo_personn.models.repository import Repository
@@ -85,6 +86,7 @@ def create_app(
     templates = Jinja2Templates(directory=VIEWS / "templates")
     names = {cid: c.config.name for cid, c in cameras.items()}
     templates.env.filters["moment"] = lambda ts: datetime.fromtimestamp(ts).strftime("%d/%m/%Y %H:%M:%S")
+    templates.env.filters["clock"] = lambda ts: datetime.fromtimestamp(ts).strftime("%H:%M")
     templates.env.filters["duration"] = _duration
     templates.env.filters["fr"] = label_fr
     templates.env.globals.update(cameras=names, categories=[str(c) for c in Category])
@@ -160,9 +162,15 @@ def create_app(
     @app.get("/passages")
     def visits(request: Request):
         params, number = request.query_params, page_number(request.query_params)
-        rows = repository.visits(
-            **search(params), limit=PAGE + 1, offset=(number - 1) * PAGE, newest_first=True
-        )
+        filters, first = search(params), (number - 1) * PAGE
+        if params.get("detail"):
+            found = repository.visits(**filters, limit=PAGE + 1, offset=first, newest_first=True)
+            rows = [Outing(v.at, v.until, [v]) for v in found]
+        else:
+            changes = []
+            if not (filters["plate"] or filters["unknown"] or filters["category"]):
+                changes = repository.spot_changes(filters["since"], filters["until"], filters["camera_id"])
+            rows = group(repository.visits(**filters), changes)[first : first + PAGE + 1]
         return page(request, "passages.html", tab="passages", q=params, **paginate(rows, params, number))
 
     @app.get("/passages.csv")

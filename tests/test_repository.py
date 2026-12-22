@@ -2,6 +2,7 @@ import stat
 
 from yolo_personn.models.domain import Category, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
+from yolo_personn.models.parking import SpotChange
 from yolo_personn.models.plates import Passage, Vehicle
 from yolo_personn.models.repository import Repository, identify
 
@@ -80,3 +81,13 @@ def test_visits_by_category():
     assert [v.at for v in repo.visits(category="person")] == [100]
     assert [v.at for v in repo.visits(category="vehicle")] == [200, 300]
     assert [v.at for v in repo.visits(unknown=True)] == [200, 300]  # une personne n'a pas de plaque
+
+
+def test_spot_changes_are_filtered_and_purged():
+    repo = Repository(":memory:")
+    changes = [SpotChange("a", "P", True, 100), SpotChange("b", "Q", False, 200)]
+    for change in changes:
+        repo.add_spot_change(change)
+    assert repo.spot_changes() == changes
+    assert repo.spot_changes(since=150) == repo.spot_changes(camera_id="b") == changes[1:]
+    assert repo.purge_history(before=150) == 1 and repo.spot_changes() == changes[1:]

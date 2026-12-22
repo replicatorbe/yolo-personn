@@ -13,3 +13,13 @@ class SpotState:
     name: str
     occupied: bool
     since: float | None  # None : déjà dans cet état au démarrage
+
+
+@dataclass(frozen=True, slots=True)
+class SpotChange:
+    """Arrivée ou départ observé sur une place."""
+
+    camera_id: str
+    name: str
+    occupied: bool
+    at: float

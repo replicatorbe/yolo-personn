@@ -11,6 +11,7 @@ from pathlib import Path
 
 from yolo_personn.models.domain import Category, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
+from yolo_personn.models.parking import SpotChange
 from yolo_personn.models.plates import Passage, Vehicle, compatible, contains
 
 SCHEMA = """
@@ -32,18 +33,22 @@ CREATE TABLE IF NOT EXISTS events (
     confidence REAL NOT NULL, started_at REAL NOT NULL, ended_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_started_at ON events (started_at);
+CREATE TABLE IF NOT EXISTS spot_changes (
+    camera_id TEXT NOT NULL, name TEXT NOT NULL, occupied INTEGER NOT NULL, at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS spot_changes_at ON spot_changes (at);
 CREATE TABLE IF NOT EXISTS zones (camera_id TEXT PRIMARY KEY, polygons TEXT NOT NULL);
 """
 
 # Photos, avec leur plaque éventuelle, puis plaques lues sans photo
 VISITS = """
-SELECT at, camera_id, label, photo_id, plate, confidence FROM (
+SELECT at, camera_id, label, photo_id, plate, confidence, until FROM (
     SELECT s.category AS category, s.started_at AS at, s.camera_id AS camera_id, s.label AS label,
            CASE WHEN s.photo IS NULL THEN NULL ELSE s.id END AS photo_id,
-           p.plate AS plate, p.confidence AS confidence
+           p.plate AS plate, p.confidence AS confidence, s.ended_at AS until
     FROM sightings s LEFT JOIN passages p ON p.id = s.passage_id
     UNION ALL
-    SELECT 'vehicle', p.seen_at, p.camera_id, NULL, NULL, p.plate, p.confidence FROM passages p
+    SELECT 'vehicle', p.seen_at, p.camera_id, NULL, NULL, p.plate, p.confidence, p.seen_at FROM passages p
     WHERE NOT EXISTS (SELECT 1 FROM sightings s WHERE s.passage_id = p.id)
 ) WHERE 1
 """
@@ -59,6 +64,7 @@ class Visit:
     photo_id: str | None
     plate: str | None
     confidence: float | None
+    until: float
     vehicle: Vehicle | None = None
 
 
@@ -135,6 +141,20 @@ class Repository:
             (e.id, e.camera_id, e.category, e.label, e.confidence, e.started_at, e.ended_at),
         )
 
+    def add_spot_change(self, c: SpotChange) -> None:
+        self._write("INSERT INTO spot_changes VALUES (?, ?, ?, ?)", (c.camera_id, c.name, c.occupied, c.at))
+
+    def spot_changes(
+        self, since: float | None = None, until: float | None = None, camera_id: str | None = None
+    ) -> list[SpotChange]:
+        sql, values = "SELECT * FROM spot_changes WHERE 1", []
+        for clause, value in (("at >= ?", since), ("at < ?", until), ("camera_id = ?", camera_id)):
+            if value is not None:
+                sql += f" AND {clause}"
+                values.append(value)
+        rows = self._read(sql + " ORDER BY at", values)
+        return [SpotChange(camera, name, bool(occupied), at) for camera, name, occupied, at in rows]
+
     def photo(self, sighting_id: str) -> str | None:
         rows = self._read("SELECT photo FROM sightings WHERE id = ?", (sighting_id,))
         return rows[0][0] if rows else None
@@ -200,8 +220,13 @@ class Repository:
         return [row[0] for row in self._read(sql, (before,))]
 
     def purge_history(self, before: float) -> int:
-        return self._write("DELETE FROM sightings WHERE started_at < ?", (before,)) + self._write(
-            "DELETE FROM events WHERE started_at < ?", (before,)
+        return sum(
+            self._write(f"DELETE FROM {table} WHERE {column} < ?", (before,))
+            for table, column in (
+                ("sightings", "started_at"),
+                ("events", "started_at"),
+                ("spot_changes", "at"),
+            )
         )
 
     # --- zones tracées dans l'interface
