@@ -65,6 +65,17 @@ class ZonesConfig(Model):
     exclude: list[Annotated[list[tuple[Fraction, Fraction]], Field(min_length=3)]] = []
 
 
+class PlatesConfig(Model):
+    """Lecture des plaques : ne concerne que les caméras qui l'activent (`plates: true`)."""
+
+    database: Path = Path("data/plates.db")
+    retention_days: float = Field(30, ge=0)  # 0 : sans limite
+    min_width: float = Field(60, ge=20)
+    formats: list[Annotated[str, Field(pattern=r"^[LDN]{4,10}$")]] = []
+    detector_model: str = "yolo-v9-s-608-license-plate-end2end"
+    ocr_model: str = "cct-s-v2-global-model"
+
+
 class CameraSettings(Model):
     fps: float = Field(4, gt=0, le=30)
     min_hits: int = Field(3, ge=1)
@@ -88,12 +99,14 @@ class CameraConfig(CameraSettings):
     name: str
     url: str = Field(repr=False, min_length=1)
     enabled: bool = True
+    plates: bool = False
     zones: ZonesConfig = ZonesConfig()
 
 
 class Config(Model):
     mqtt: MqttConfig
     detector: DetectorConfig = DetectorConfig()
+    plates: PlatesConfig = PlatesConfig()
     defaults: CameraSettings = CameraSettings()
     cameras: list[CameraConfig] = Field(min_length=1)
 
@@ -113,6 +126,8 @@ class Config(Model):
             raise ValueError("deux caméras ont le même identifiant")
         if not any(c.enabled for c in self.cameras):
             raise ValueError("aucune caméra activée")
+        if any(c.plates and Category.VEHICLE not in c.confidence for c in self.cameras):
+            raise ValueError("une caméra « plates » doit détecter la catégorie vehicle")
         return self
 
 

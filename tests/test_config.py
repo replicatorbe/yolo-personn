@@ -28,7 +28,8 @@ def write(tmp_path, text):
 
 def test_example_is_valid_and_overrides_defaults():
     config = load_config(EXAMPLE)
-    entree, jardin = config.cameras
+    entree, portail, jardin = config.cameras
+    assert portail.plates and not entree.plates
     assert entree.confidence[Category.PERSON] == 0.45 and entree.fps == 4
     assert Category.VEHICLE not in jardin.confidence
     assert config.mqtt.username is None and config.mqtt.password is None
@@ -62,6 +63,7 @@ def test_missing_variable_is_named(monkeypatch):
         "mqtt: {host: h}\ncameras: [{id: a, name: A, url: u, enabled: false}]",
         "mqtt: {host: h}\ncameras: [{id: a, name: A, url: u, typo: 1}]",
         "mqtt: {host: h}\ncameras: [{id: a/b, name: A, url: u}]",
+        "mqtt: {host: h}\ncameras: [{id: a, name: A, url: u, plates: true, confidence: {person: 0.5}}]",
         "mqtt: [",
     ],
 )

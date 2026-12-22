@@ -7,6 +7,8 @@ from helpers import FakeTransport, det
 from yolo_personn.config import CameraConfig
 from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.models.domain import Category
+from yolo_personn.models.plates import Passage, Vehicle
+from yolo_personn.models.repository import PlateRepository
 from yolo_personn.services.motion import MotionDetector
 from yolo_personn.services.video import FileSource, Frame, LiveSource
 from yolo_personn.views.mqtt_messages import MqttView
@@ -120,3 +122,36 @@ def test_unreachable_stream_reports_offline_without_leaking_the_url(caplog):
     assert next(source.frames(10)) is None
     source.stop()
     assert "indisponible" in caplog.text and "hunter2" not in caplog.text
+
+
+class OnePlate:
+    def update(self, image, tracks, ts):
+        return []
+
+    def close(self):
+        return [Passage("cam", 1000, "1ABC23?", 0.95, 4)]
+
+
+def test_plate_is_recorded_identified_published_and_never_logged(caplog):
+    caplog.set_level("INFO")
+    repository = PlateRepository(":memory:")
+    repository.save_vehicle(Vehicle("1ABC234", "Maman", "famille"))
+    config = CameraConfig(id="cam", name="Cam", url="x", plates=True)
+    for record in (False, True):
+        transport = FakeTransport()
+        CameraController(
+            config,
+            ListSource([]),
+            ScriptedDetector(),
+            transport,
+            MqttView("base"),
+            OnePlate(),
+            repository,
+            record,
+        ).run()
+        assert len(repository.passages()) == int(record)
+    (message,) = [m for m in transport.messages if m.topic == "base/cam/plate"]
+    body = json.loads(message.payload)
+    assert not message.retain
+    assert (body["plate"], body["complete"], body["name"]) == ("1ABC23?", False, "Maman")
+    assert "plaque lue (connue)" in caplog.text and "1ABC" not in caplog.text

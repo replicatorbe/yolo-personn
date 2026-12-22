@@ -12,9 +12,12 @@ import numpy as np
 from yolo_personn.config import CameraConfig
 from yolo_personn.models.domain import Detection
 from yolo_personn.models.geometry import ZoneFilter
+from yolo_personn.models.plates import Passage
+from yolo_personn.models.repository import PlateRepository, identify
 from yolo_personn.services.detector import Detector
 from yolo_personn.services.motion import MotionDetector
 from yolo_personn.services.mqtt import Transport
+from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.presence import PresenceEngine
 from yolo_personn.services.tracker import Tracker
 from yolo_personn.services.video import Frame, VideoSource
@@ -32,12 +35,18 @@ class CameraController:
         detector: Detector,
         transport: Transport,
         view: MqttView,
+        plates: PlateCollector | None = None,
+        repository: PlateRepository | None = None,
+        record: bool = True,
     ):
         self._config = config
         self._source = source
         self._detector = detector
         self._transport = transport
         self._view = view
+        self._plates = plates
+        self._repository = repository
+        self._record = record
         self._zones = ZoneFilter(config.zones.include, config.zones.exclude)
         self._motion = MotionDetector()
         self._tracker = Tracker(config.min_hits, config.rest_after_s)
@@ -66,6 +75,8 @@ class CameraController:
                 self._step(frame)
             except Exception:  # une image défectueuse ne doit pas arrêter la surveillance
                 log.exception("%s : image ignorée", self._config.id)
+        if self._plates is not None:
+            self._publish_plates(self._plates.close())
         self._publish(self._presence.close())
 
     def _step(self, frame: Frame | None) -> None:
@@ -85,8 +96,11 @@ class CameraController:
             return
         self._last_analysis = frame.ts
         self.analysed += 1
-        tracks = self._tracker.update(self._detect(self._undistort(frame.image)), frame.ts)
+        image = self._undistort(frame.image)
+        tracks = self._tracker.update(self._detect(image), frame.ts)
         self._publish(self._presence.update(tracks, frame.ts))
+        if self._plates is not None:
+            self._publish_plates(self._plates.update(image, tracks, frame.ts))
 
     def _undistort(self, image: np.ndarray) -> np.ndarray:
         """Rend à l'image son ratio réel : les flux secondaires sont souvent écrasés en largeur."""
@@ -111,6 +125,17 @@ class CameraController:
         if online != self._online:
             self._online = online
             self._transport.send(self._view.camera_status(self._config.id, online))
+
+    def _publish_plates(self, passages: list[Passage]) -> None:
+        for passage in passages:
+            vehicle = None
+            if self._repository is not None:
+                vehicle = identify(passage.plate, self._repository.vehicles())
+                if self._record:
+                    self._repository.add_passage(passage)
+            # la plaque elle-même n'est jamais journalisée
+            log.info("%s : plaque lue (%s)", self._config.id, "connue" if vehicle else "inconnue")
+            self._transport.send(self._view.plate(passage, self._config.name, vehicle))
 
     def _publish(self, events) -> None:
         for event in events:

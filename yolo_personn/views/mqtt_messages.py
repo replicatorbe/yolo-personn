@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from yolo_personn.models.domain import Category, PresenceEvent
+from yolo_personn.models.plates import Passage, Vehicle
 
 SCHEMA = 1
 ONLINE, OFFLINE = "online", "offline"
@@ -67,6 +68,55 @@ class MqttView:
             Message(f"{self._base}/{event.camera_id}/event", payload, False),
         ]
 
+    def plate(self, passage: Passage, camera_name: str, vehicle: Vehicle | None) -> Message:
+        """Jamais conservé par le broker : une plaque est une donnée personnelle."""
+        payload = {
+            "schema": SCHEMA,
+            "id": passage.id,
+            "camera": passage.camera_id,
+            "camera_name": camera_name,
+            "plate": passage.plate,
+            "complete": passage.complete,
+            "confidence": round(passage.confidence, 2),
+            "readings": passage.readings,
+            "known": vehicle is not None,
+            "name": vehicle.name if vehicle else None,
+            "group": vehicle.group if vehicle else None,
+            "seen_at": _iso(passage.seen_at),
+        }
+        return Message(
+            f"{self._base}/{passage.camera_id}/plate", json.dumps(payload, ensure_ascii=False), False
+        )
+
+    def plate_discovery(self, camera_id: str, camera_name: str, enabled: bool) -> Message:
+        """Capteur Home Assistant dont la valeur est la dernière plaque lue."""
+        root = self._base.replace("/", "_")
+        uid = f"{root}_{camera_id}_plate"
+        topic = f"{self._prefix}/sensor/{uid}/config"
+        if not enabled:
+            return Message(topic, "", True)
+        source = f"{self._base}/{camera_id}/plate"
+        config = {
+            "name": "Plaque",
+            "unique_id": uid,
+            "state_topic": source,
+            "value_template": "{{ value_json.plate }}",
+            "json_attributes_topic": source,
+            "force_update": True,
+            "icon": "mdi:card-text",
+            "availability": [{"topic": self.status_topic}, {"topic": f"{self._base}/{camera_id}/status"}],
+            "availability_mode": "all",
+            "device": self._device(camera_id, camera_name),
+        }
+        return Message(topic, json.dumps(config, ensure_ascii=False), True)
+
+    def _device(self, camera_id: str, camera_name: str) -> dict:
+        return {
+            "identifiers": [f"{self._base.replace('/', '_')}_{camera_id}"],
+            "name": camera_name,
+            "manufacturer": "yolo-personn",
+        }
+
     def discovery(self, camera_id: str, camera_name: str, category: Category, enabled: bool) -> Message:
         """Déclaration Home Assistant ; un contenu vide supprime l'entité."""
         root = self._base.replace("/", "_")
@@ -83,11 +133,7 @@ class MqttView:
             "availability": [{"topic": self.status_topic}, {"topic": f"{prefix}/status"}],
             "availability_mode": "all",
             "icon": ICONS[category],
-            "device": {
-                "identifiers": [f"{root}_{camera_id}"],
-                "name": camera_name,
-                "manufacturer": "yolo-personn",
-            },
+            "device": self._device(camera_id, camera_name),
         }
         if category is Category.PERSON:
             config["device_class"] = "occupancy"

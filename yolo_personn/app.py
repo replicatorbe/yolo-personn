@@ -6,11 +6,13 @@ import logging
 import threading
 import time
 
-from yolo_personn.config import Config
+from yolo_personn.config import CameraConfig, Config, ConfigError
 from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.models.domain import Category
+from yolo_personn.models.repository import PlateRepository
 from yolo_personn.services.detector import Detector, YoloDetector
 from yolo_personn.services.mqtt import ConsoleTransport, MqttTransport, Transport
+from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.video import LiveSource
 from yolo_personn.views.mqtt_messages import MqttView
 
@@ -20,6 +22,21 @@ REPORT_S = 60
 
 def make_view(config: Config) -> MqttView:
     return MqttView(config.mqtt.base_topic, config.mqtt.discovery.prefix)
+
+
+def make_collectors(config: Config, cameras: list[CameraConfig]) -> dict[str, PlateCollector]:
+    """Un collecteur par caméra « plates » ; le lecteur, lourd, n'est chargé que s'il sert."""
+    cameras = [c for c in cameras if c.plates]
+    if not cameras:
+        return {}
+    try:
+        from yolo_personn.services.plate_reader import AlprReader
+
+        reader = AlprReader(config.plates.detector_model, config.plates.ocr_model)
+    except ImportError:
+        raise ConfigError("lecture des plaques non installée : uv sync --extra plates") from None
+    p = config.plates
+    return {c.id: PlateCollector(c.id, reader, p.min_width, p.formats) for c in cameras}
 
 
 class App:
@@ -33,10 +50,22 @@ class App:
         detector = detector or YoloDetector(
             config.detector.model, config.detector.device, config.detector.imgsz
         )
+        cameras = [c for c in config.cameras if c.enabled]
+        collectors = make_collectors(config, cameras)
+        self._repository = PlateRepository(config.plates.database) if collectors else None
+        self._retention_s = config.plates.retention_days * 86400
         self._controllers = {
-            c.id: CameraController(c, LiveSource(c.id, c.url), detector, self._transport, view)
-            for c in config.cameras
-            if c.enabled
+            c.id: CameraController(
+                c,
+                LiveSource(c.id, c.url),
+                detector,
+                self._transport,
+                view,
+                collectors.get(c.id),
+                self._repository,
+                record=not dry_run,
+            )
+            for c in cameras
         }
         self._discovery = [
             view.discovery(
@@ -48,12 +77,17 @@ class App:
             for c in config.cameras
             for category in Category
         ]
+        self._discovery += [
+            view.plate_discovery(c.id, c.name, config.mqtt.discovery.enabled and c.enabled and c.plates)
+            for c in config.cameras
+        ]
         self._dry_run = dry_run
 
     def run(self, stop: threading.Event) -> None:
         if not self._dry_run:
             for message in self._discovery:
                 self._transport.send(message)
+        self._purge()
         self._transport.start()
         for controller in self._controllers.values():
             controller.start()
@@ -64,12 +98,21 @@ class App:
             for controller in self._controllers.values():
                 controller.stop()
             self._transport.stop()
+            if self._repository is not None:
+                self._repository.close()
             log.info("arrêté")
+
+    def _purge(self) -> None:
+        if self._repository is None or self._dry_run or not self._retention_s:
+            return
+        if count := self._repository.purge(time.time() - self._retention_s):
+            log.info("%d passage(s) effacé(s) : durée de conservation atteinte", count)
 
     def _report_until(self, stop: threading.Event) -> None:
         previous = {cid: (0, 0) for cid in self._controllers}
         started = time.monotonic()
         while not stop.wait(REPORT_S):
+            self._purge()
             elapsed, started = time.monotonic() - started, time.monotonic()
             parts = []
             for cid, controller in self._controllers.items():
