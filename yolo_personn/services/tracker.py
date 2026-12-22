@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, deque
 from dataclasses import dataclass, field
+from itertools import count
 from statistics import median
 
 from yolo_personn.models.domain import Box, Category, Detection
@@ -17,6 +18,9 @@ MOVE_SCALE = 1.4  # un objet qui s'approche de face grandit sans changer de plac
 PENDING_TTL = 1.5
 MOVING_TTL = 5.0
 STILL_TTL = 300.0  # un objet garé, détecté par intermittence, garde son ancrage
+
+
+_ids = count(1)
 
 
 def _median_box(boxes: list[Box]) -> Box:
@@ -39,6 +43,7 @@ class Track:
     anchor_ts: float = 0.0
     boxes: deque[Box] = field(default_factory=lambda: deque(maxlen=3))
     labels: Counter[str] = field(default_factory=Counter)
+    id: int = field(default_factory=lambda: next(_ids))
 
     @property
     def box(self) -> Box:
