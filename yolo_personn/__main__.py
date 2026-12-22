@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from yolo_personn.config import Config, ConfigError, load_config
+from yolo_personn.models.domain import Category
 from yolo_personn.models.period import parse_end, parse_start
 from yolo_personn.models.plates import MIN_LENGTH, Vehicle, clean
 from yolo_personn.models.repository import Repository
@@ -143,7 +144,7 @@ def _vehicles(config: Config, args: argparse.Namespace) -> int:
 def _passages(config: Config, args: argparse.Namespace) -> int:
     plate = clean(args.plate) if args.plate else None
     visits = Repository(config.storage.database).visits(
-        args.since, args.until, args.camera, plate, unknown=args.unknown
+        args.since, args.until, args.camera, plate, unknown=args.unknown, category=args.category
     )
     if args.csv:
         # créé lisible par le seul propriétaire ; utf-8-sig : accents corrects dans un tableur
@@ -196,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     passages.add_argument("--plate", help="plaque ou morceau, « ? » pour un caractère inconnu")
     passages.add_argument("--camera")
+    passages.add_argument("--category", choices=[str(c) for c in Category], help="seulement ce type")
     passages.add_argument("--unknown", action="store_true", help="seulement les véhicules non enregistrés")
     passages.add_argument("--csv", type=Path, help="exporter dans un fichier")
     passages.set_defaults(action=_passages)

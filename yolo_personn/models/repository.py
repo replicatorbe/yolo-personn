@@ -37,12 +37,13 @@ CREATE TABLE IF NOT EXISTS zones (camera_id TEXT PRIMARY KEY, polygons TEXT NOT 
 
 # Photos, avec leur plaque éventuelle, puis plaques lues sans photo
 VISITS = """
-SELECT * FROM (
-    SELECT s.started_at AS at, s.camera_id AS camera_id, s.label AS label,
-           CASE WHEN s.photo IS NULL THEN NULL ELSE s.id END AS photo_id, p.plate AS plate, p.confidence
+SELECT at, camera_id, label, photo_id, plate, confidence FROM (
+    SELECT s.category AS category, s.started_at AS at, s.camera_id AS camera_id, s.label AS label,
+           CASE WHEN s.photo IS NULL THEN NULL ELSE s.id END AS photo_id,
+           p.plate AS plate, p.confidence AS confidence
     FROM sightings s LEFT JOIN passages p ON p.id = s.passage_id
     UNION ALL
-    SELECT p.seen_at, p.camera_id, NULL, NULL, p.plate, p.confidence FROM passages p
+    SELECT 'vehicle', p.seen_at, p.camera_id, NULL, NULL, p.plate, p.confidence FROM passages p
     WHERE NOT EXISTS (SELECT 1 FROM sightings s WHERE s.passage_id = p.id)
 ) WHERE 1
 """
@@ -148,13 +149,17 @@ class Repository:
         limit: int | None = None,
         offset: int = 0,
         newest_first: bool = False,
+        category: str | None = None,
     ) -> list[Visit]:
         """`unknown` : seulement les passages qui ne correspondent à aucun véhicule enregistré."""
         sql, values = VISITS, []
+        if unknown:
+            category = category or Category.VEHICLE  # une personne n'est pas un véhicule « non enregistré »
         for clause, value in (
             ("at >= ?", since),
             ("at < ?", until),
             ("camera_id = ?", camera_id),
+            ("category = ?", category),
             ("plate_contains(plate, ?)", plate),
         ):
             if value is not None:

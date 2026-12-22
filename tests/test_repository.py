@@ -70,3 +70,13 @@ def test_events_and_zones():
     assert repo.zones("a") is None
     repo.save_zones("a", ZoneFilter([], [[(0, 0), (1, 0), (1, 0.5)]]))
     assert not repo.zones("a").accepts((0.9, 0.2)) and repo.zones("a").accepts((0.5, 0.9))
+
+
+def test_visits_by_category():
+    repo = Repository(":memory:")
+    repo.add_sighting(Sighting("a", Category.PERSON, "person", 0.9, 100, 101))
+    repo.add_sighting(Sighting("a", Category.VEHICLE, "car", 0.9, 200, 201))
+    repo.add_passage(Passage("a", 300, "1ABC234", 0.9, 5))
+    assert [v.at for v in repo.visits(category="person")] == [100]
+    assert [v.at for v in repo.visits(category="vehicle")] == [200, 300]
+    assert [v.at for v in repo.visits(unknown=True)] == [200, 300]  # une personne n'a pas de plaque
