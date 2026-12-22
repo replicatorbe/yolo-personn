@@ -120,6 +120,13 @@ def _pick_format(texts: list[str], formats: list[str]) -> str | None:
 
 
 def vote(readings: list[PlateReading], formats: list[str]) -> PlateVote | None:
+    """Les lectures nettes décident ; sinon (phares, mouvement, désaccord), toutes sont comptées."""
+    sharp = [r for r in readings if r.confidences and min(r.confidences) >= MIN_CONFIDENCE]
+    result = _vote(sharp, formats)
+    return result if result is not None and result.complete else _vote(readings, formats)
+
+
+def _vote(readings: list[PlateReading], formats: list[str]) -> PlateVote | None:
     """Plaque retenue caractère par caractère ; None si les lectures ne permettent rien d'utile."""
     group = _main_group([r for r in readings if len(r.text) >= MIN_LENGTH])
     if not group:

@@ -43,3 +43,17 @@ def test_comparisons():
     assert compatible("1ABC23?", "1ABC234") and not compatible("1ABC23?", "1ABD234")
     assert not compatible("1ABC234", "ABC234")
     assert contains("1ABC234", "BC2") and contains("1A?C234", "ABC") and not contains("1ABC234", "ABD")
+
+
+def test_sharp_readings_win_over_many_blurred_ones():
+    blurred = reads(
+        "BB7111", "3TT111", "1AI7710", "141111", "AD714", "1DTF716", "CBAS116", "1AD118", conf=0.6
+    )
+    result = vote(blurred + reads(*["1ABC234"] * 3) + blurred, ["NLLLDDD"])
+    assert (result.plate, result.readings) == ("1ABC234", 3)
+    assert vote(blurred + reads(*["1ABC234"] * 2), ["NLLLDDD"]) is None
+
+
+def test_disagreeing_sharp_readings_stay_uncertain():
+    result = vote(reads("1ABC234", "1ABC239", "1ABC234", "1ABC239"), ["NLLLDDD"])
+    assert result.plate == "1ABC23?"
