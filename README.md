@@ -4,8 +4,6 @@ Détection de **personnes**, d'**animaux** et de **véhicules** sur des caméras
 existantes, avec publication des résultats en **MQTT** pour Home Assistant, Jeedom ou tout autre
 client. Lecture des plaques d'immatriculation en option.
 
-> Détection, MQTT et plaques fonctionnent. L'interface web n'est pas encore disponible.
-
 ## Principes
 
 - Analyse locale : aucune image n'est envoyée vers un service extérieur.
@@ -23,7 +21,7 @@ flux RTSP → mouvement → YOLO → suivi et zones → présence → MQTT
 - Un véhicule garé ou une statue d'animal, qui n'ont jamais bougé, ne sont pas signalés.
 - Un véhicule qui se gare n'est plus « présent » après `rest_after_s` ; son départ est un nouvel événement.
 - Une caméra motorisée qui tourne ne fait pas passer un objet immobile pour un objet qui bouge.
-- Aucune image n'est enregistrée.
+- Aucune image n'est enregistrée, sauf si les photos de passage sont activées.
 
 ## Installation
 
@@ -62,16 +60,27 @@ La plaque doit faire environ 100 pixels de large : une vue générale de la rue 
 
 Véhicules connus, recherche et export : voir [docs/utilisation.md](docs/utilisation.md).
 
-Les passages sont gardés dans `data/plates.db` pendant `plates.retention_days` jours (0 : sans limite).
+Les passages sont gardés dans `data/yolo-personn.db` pendant `plates.retention_days` jours (0 : sans limite).
+
+## Photos de passage (option)
+
+`photos: [vehicle]` garde la meilleure image de chaque véhicule qui passe, reliée à sa plaque si elle est lue.
+Photos et présences sont effacées après `storage.retention_days` jours, 30 par défaut.
+
+## Interface web
+
+http://127.0.0.1:8080 pendant que l'application tourne : direct, passages, présences, véhicules connus et tracé
+des zones. Elle n'est accessible que depuis la machine. Pour l'ouvrir au réseau, mettre `web.host: 0.0.0.0` et
+un mot de passe `WEB_PASSWORD` dans `.env` ; hors du réseau local, la placer derrière un proxy HTTPS.
 
 ## Architecture (MVC)
 
 | Couche | Dossier | Rôle |
 |---|---|---|
 | Modèles | `yolo_personn/models/` | domaine, zones, plaques et base SQLite |
-| Vues | `yolo_personn/views/` | format des messages MQTT |
-| Contrôleurs | `yolo_personn/controllers/` | boucle d'une caméra |
-| Services | `yolo_personn/services/` | vidéo, mouvement, détection, suivi, présence, plaques, transport MQTT |
+| Vues | `yolo_personn/views/` | messages MQTT, pages web, images et export CSV |
+| Contrôleurs | `yolo_personn/controllers/` | boucle d'une caméra et routes web |
+| Services | `yolo_personn/services/` | vidéo, mouvement, détection, suivi, présence, plaques, photos, transport MQTT, serveur web |
 
 ## Développement
 
@@ -85,7 +94,7 @@ uv run ruff check . && uv run ruff format --check .
 
 1. Détection des personnes, animaux et véhicules, publication MQTT (disponible)
 2. Plaques : véhicules connus, historique des passages, liste sur une période (disponible)
-3. Interface web et tracé des zones
+3. Photos de passage, interface web et tracé des zones (disponible)
 4. Affinage du modèle
 
 ## Vie privée

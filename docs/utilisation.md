@@ -13,6 +13,28 @@ caffeinate -is uv run yolo-personn run           # idem sur un Mac, sans mise en
 
 `Ctrl+C` arrête proprement : l'application s'annonce `offline` sur le broker.
 
+## Interface web
+
+Ouvrir http://127.0.0.1:8080 pendant que l'application tourne.
+
+| Page | Usage |
+|---|---|
+| Direct | images et présences ; toucher une caméra pour tracer ses zones |
+| Passages | photos et plaques par période, caméra ou plaque, export CSV |
+| Présences | historique des personnes, animaux et véhicules détectés |
+| Véhicules | plaques connues, avec nom et groupe |
+
+Une zone enregistrée s'applique aussitôt et remplace celles de `config.yaml` pour cette caméra.
+
+## Laisser tourner en arrière-plan
+
+```bash
+mkdir -p data
+nohup caffeinate -is uv run yolo-personn run >> data/run.log 2>&1 &   # sous Linux : sans « caffeinate -is »
+tail -f data/run.log                                                  # suivre
+pkill -INT -f "yolo-personn run"                                      # arrêter proprement
+```
+
 ## Véhicules connus
 
 ```bash
@@ -24,7 +46,7 @@ uv run yolo-personn vehicles remove 1-ABC-234
 
 Un véhicule enregistré après coup donne aussi son nom à ses anciens passages.
 
-## Historique des plaques
+## Historique des passages
 
 ```bash
 uv run yolo-personn passages                                             # tout
@@ -44,4 +66,4 @@ Le fichier CSV s'ouvre dans un tableur. Il contient des données personnelles : 
 uv run yolo-personn replay portail video.mp4     # rejoue une vidéo avec les réglages de la caméra
 ```
 
-Trop de fausses détections : monter `confidence` ou exclure une zone. Objets manqués : baisser `confidence`.
+Trop de fausses détections : monter `confidence` ou exclure une zone dans l'interface. Objets manqués : baisser `confidence`.
