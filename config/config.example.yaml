@@ -15,12 +15,23 @@ detector:
   imgsz: 640
 
 plates:                     # concerne seulement les caméras qui ont « plates: true »
-  database: data/plates.db  # ignorée par git
   retention_days: 30        # 0 : sans limite ; vérifier la réglementation applicable
   min_width: 60             # largeur minimale en pixels : en dessous, l'OCR invente
   formats:                  # L : lettre, D : chiffre, N : chiffre sauf 0 ; [] : tous formats, sans correction
     - NLLLDDD               # Belgique depuis 2010
     - LLLDDD                # Belgique, anciennes
+
+storage:                    # ignoré par git
+  database: data/yolo-personn.db
+  photos: data/photos
+  retention_days: 30        # photos et événements ; 0 : sans limite
+
+web:
+  enabled: true
+  host: 127.0.0.1           # 0.0.0.0 : tout le réseau, mot de passe obligatoire
+  port: 8080
+  username: ${WEB_USER}
+  password: ${WEB_PASSWORD}
 
 defaults:                   # valeurs de toutes les caméras, remplaçables caméra par caméra
   fps: 4                    # images analysées par seconde
@@ -41,6 +52,7 @@ cameras:
 
   - id: portail
     name: Portail
+    photos: [vehicle]       # une photo par passage : person, animal, vehicle
     plates: true            # lecture des plaques : flux principal (subtype=0) et plaque d'au moins 100 pixels
     fps: 6
     url: rtsp://${NVR_USER}:${NVR_PASSWORD}@${NVR_HOST}:554/cam/realmonitor?channel=3&subtype=0

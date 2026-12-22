@@ -5,7 +5,7 @@ import pytest
 
 from yolo_personn.__main__ import main
 from yolo_personn.models.plates import Passage
-from yolo_personn.models.repository import PlateRepository
+from yolo_personn.models.repository import Repository
 
 
 @pytest.fixture
@@ -13,9 +13,9 @@ def cli(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "c.yaml"
     config.write_text(
-        "mqtt: {host: h}\nplates: {database: p.db}\ncameras: [{id: a, name: A, url: u}]", encoding="utf-8"
+        "mqtt: {host: h}\nstorage: {database: p.db}\ncameras: [{id: a, name: A, url: u}]", encoding="utf-8"
     )
-    repository = PlateRepository(tmp_path / "p.db")
+    repository = Repository(tmp_path / "p.db")
     for day, hour, plate in ((1, 10, "1ABC234"), (2, 23, "2XYZ567"), (3, 1, "2XYZ567")):
         repository.add_passage(Passage("a", datetime(2026, 1, day, hour).timestamp(), plate, 0.95, 5))
     repository.close()
@@ -44,7 +44,7 @@ def test_csv_export(cli, tmp_path):
     cli("passages", "--csv", "out.csv")
     with open(tmp_path / "out.csv", encoding="utf-8-sig") as file:
         rows = list(csv.reader(file, delimiter=";"))
-    assert rows[0][2] == "plaque" and len(rows) == 4
+    assert rows[0][3] == "plaque" and len(rows) == 4
     assert (tmp_path / "out.csv").stat().st_mode & 0o077 == 0
 
 

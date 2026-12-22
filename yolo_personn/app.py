@@ -9,9 +9,10 @@ import time
 from yolo_personn.config import CameraConfig, Config, ConfigError
 from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.models.domain import Category
-from yolo_personn.models.repository import PlateRepository
+from yolo_personn.models.repository import Repository
 from yolo_personn.services.detector import Detector, YoloDetector
 from yolo_personn.services.mqtt import ConsoleTransport, MqttTransport, Transport
+from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.video import LiveSource
 from yolo_personn.views.mqtt_messages import MqttView
@@ -52,8 +53,9 @@ class App:
         )
         cameras = [c for c in config.cameras if c.enabled]
         collectors = make_collectors(config, cameras)
-        self._repository = PlateRepository(config.plates.database) if collectors else None
-        self._retention_s = config.plates.retention_days * 86400
+        self._repository = Repository(config.storage.database)
+        self._store = PhotoStore(config.storage.photos)
+        self._config = config
         self._controllers = {
             c.id: CameraController(
                 c,
@@ -61,8 +63,9 @@ class App:
                 detector,
                 self._transport,
                 view,
-                collectors.get(c.id),
                 self._repository,
+                collectors.get(c.id),
+                self._store,
                 record=not dry_run,
             )
             for c in cameras
@@ -98,15 +101,22 @@ class App:
             for controller in self._controllers.values():
                 controller.stop()
             self._transport.stop()
-            if self._repository is not None:
-                self._repository.close()
+            self._repository.close()
             log.info("arrêté")
 
     def _purge(self) -> None:
-        if self._repository is None or self._dry_run or not self._retention_s:
+        if self._dry_run:
             return
-        if count := self._repository.purge(time.time() - self._retention_s):
-            log.info("%d passage(s) effacé(s) : durée de conservation atteinte", count)
+        now, count = time.time(), 0
+        if days := self._config.plates.retention_days:
+            count += self._repository.purge_passages(now - days * 86400)
+        if days := self._config.storage.retention_days:
+            before = now - days * 86400
+            # fichiers d'abord : une interruption ne doit pas laisser une photo sans fiche
+            self._store.purge(self._repository.expired_photos(before), before)
+            count += self._repository.purge_history(before)
+        if count:
+            log.info("%d enregistrement(s) effacé(s) : durée de conservation atteinte", count)
 
     def _report_until(self, stop: threading.Event) -> None:
         previous = {cid: (0, 0) for cid in self._controllers}

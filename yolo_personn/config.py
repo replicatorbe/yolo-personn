@@ -68,7 +68,6 @@ class ZonesConfig(Model):
 class PlatesConfig(Model):
     """Lecture des plaques : ne concerne que les caméras qui l'activent (`plates: true`)."""
 
-    database: Path = Path("data/plates.db")
     retention_days: float = Field(30, ge=0)  # 0 : sans limite
     min_width: float = Field(60, ge=20)
     formats: list[Annotated[str, Field(pattern=r"^[LDN]{4,10}$")]] = []
@@ -76,11 +75,41 @@ class PlatesConfig(Model):
     ocr_model: str = "cct-s-v2-global-model"
 
 
+class StorageConfig(Model):
+    database: Path = Path("data/yolo-personn.db")
+    photos: Path = Path("data/photos")
+    retention_days: float = Field(30, ge=0)  # photos et événements ; 0 : sans limite
+
+
+class WebConfig(Model):
+    enabled: bool = True
+    host: str = "127.0.0.1"
+    port: int = Field(8080, ge=1, le=65535)
+    username: str = "admin"
+    password: SecretStr | None = None
+
+    @field_validator("password", mode="before")
+    @classmethod
+    def _empty_is_none(cls, value: Any) -> Any:
+        return value or None
+
+    @property
+    def local_only(self) -> bool:
+        return self.host in ("127.0.0.1", "::1", "localhost")
+
+    @model_validator(mode="after")
+    def _password_on_network(self) -> WebConfig:
+        if self.enabled and not self.local_only and self.password is None:
+            raise ValueError("un mot de passe est obligatoire si l'interface n'écoute pas sur 127.0.0.1")
+        return self
+
+
 class CameraSettings(Model):
     fps: float = Field(4, gt=0, le=30)
     min_hits: int = Field(3, ge=1)
     clear_s: float = Field(10, gt=0)
     rest_after_s: float = Field(120, gt=0)
+    photos: list[Category] = []
     aspect: str | None = Field(None, pattern=r"^[1-9]\d*:[1-9]\d*$")
     confidence: dict[Category, Fraction] = Field(
         default={Category.PERSON: 0.45, Category.ANIMAL: 0.45, Category.VEHICLE: 0.45}, min_length=1
@@ -107,6 +136,8 @@ class Config(Model):
     mqtt: MqttConfig
     detector: DetectorConfig = DetectorConfig()
     plates: PlatesConfig = PlatesConfig()
+    storage: StorageConfig = StorageConfig()
+    web: WebConfig = WebConfig()
     defaults: CameraSettings = CameraSettings()
     cameras: list[CameraConfig] = Field(min_length=1)
 

@@ -76,3 +76,18 @@ class PresenceEvent:
     last_seen: float
     ended_at: float | None = None
     id: str = field(default_factory=new_event_id)
+
+
+@dataclass(slots=True)
+class Sighting:
+    """Passage d'un objet suivi, illustré par sa meilleure photo."""
+
+    camera_id: str
+    category: Category
+    label: str
+    confidence: float
+    started_at: float
+    ended_at: float
+    photo: str | None = None  # chemin relatif au dossier des photos
+    passage_id: str | None = None  # plaque lue pendant ce passage
+    id: str = field(default_factory=new_event_id)

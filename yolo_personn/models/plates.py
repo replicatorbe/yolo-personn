@@ -46,6 +46,7 @@ class Passage:
     confidence: float
     readings: int
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    track_id: int = 0  # objet suivi, pour relier la photo ; non enregistré
 
     @property
     def complete(self) -> bool:

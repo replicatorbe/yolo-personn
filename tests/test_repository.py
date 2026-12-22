@@ -1,7 +1,9 @@
 import stat
 
+from yolo_personn.models.domain import Category, PresenceEvent, Sighting
+from yolo_personn.models.geometry import ZoneFilter
 from yolo_personn.models.plates import Passage, Vehicle
-from yolo_personn.models.repository import PlateRepository, identify
+from yolo_personn.models.repository import Repository, identify
 
 MUM = Vehicle("1ABC234", "Maman", "famille")
 POST = Vehicle("1ABC239", "Facteur", "livreurs")
@@ -9,11 +11,11 @@ POST = Vehicle("1ABC239", "Facteur", "livreurs")
 
 def test_vehicles_are_saved_replaced_and_removed(tmp_path):
     path = tmp_path / "sub" / "plates.db"
-    repo = PlateRepository(path)
+    repo = Repository(path)
     repo.save_vehicle(MUM)
     repo.save_vehicle(Vehicle("1ABC234", "Papa", "famille"))
     repo.close()
-    repo = PlateRepository(path)
+    repo = Repository(path)
     assert [v.name for v in repo.vehicles()] == ["Papa"]
     assert repo.remove_vehicle("1ABC234") and not repo.remove_vehicle("1ABC234")
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
@@ -28,11 +30,42 @@ def test_identify():
 
 
 def test_search_and_purge():
-    repo = PlateRepository(":memory:")
+    repo = Repository(":memory:")
     for i, (camera, plate) in enumerate([("a", "1ABC234"), ("b", "2XYZ567"), ("a", "2X?Z567")]):
         repo.add_passage(Passage(camera, 100.0 + i, plate, 0.9, 5))
-    assert [p.seen_at for p in repo.passages()] == [100, 101, 102]
-    assert [p.plate for p in repo.passages(since=101, until=102)] == ["2XYZ567"]
-    assert [p.camera_id for p in repo.passages(plate="XYZ")] == ["b", "a"]
-    assert len(repo.passages(camera_id="a", plate="ABC")) == 1
-    assert repo.purge(before=102) == 2 and len(repo.passages()) == 1
+    assert [v.at for v in repo.visits()] == [100, 101, 102]
+    assert [v.at for v in repo.visits(newest_first=True, limit=2)] == [102, 101]
+    assert [v.plate for v in repo.visits(since=101, until=102)] == ["2XYZ567"]
+    assert [v.camera_id for v in repo.visits(plate="XYZ")] == ["b", "a"]
+    assert len(repo.visits(camera_id="a", plate="ABC")) == 1
+    repo.save_vehicle(MUM)
+    assert [v.at for v in repo.visits(unknown=True, limit=1, offset=1)] == [102]
+    assert repo.purge_passages(before=102) == 2 and len(repo.visits()) == 1
+
+
+def test_photo_and_plate_of_one_visit_make_one_line():
+    repo = Repository(":memory:")
+    repo.save_vehicle(MUM)
+    passage = Passage("a", 105, "1ABC234", 0.9, 5)
+    repo.add_passage(passage)
+    linked = Sighting("a", Category.VEHICLE, "car", 0.9, 100, 106, "d/x.jpg", passage.id)
+    repo.add_sighting(linked)
+    repo.add_sighting(Sighting("b", Category.VEHICLE, "truck", 0.9, 200, 201, "d/y.jpg"))
+    first, second = repo.visits()
+    assert (first.at, first.label, first.photo_id, first.vehicle) == (100, "car", linked.id, MUM)
+    assert (second.plate, second.vehicle) == (None, None)
+    assert repo.photo(linked.id) == "d/x.jpg" and repo.photo("nope") is None
+    assert repo.expired_photos(150) == ["d/x.jpg"]
+    repo.purge_history(150)
+    assert [(v.plate, v.photo_id) for v in repo.visits()][0] == ("1ABC234", None)  # la plaque reste
+
+
+def test_events_and_zones():
+    repo = Repository(":memory:")
+    for i, category in enumerate((Category.PERSON, Category.ANIMAL)):
+        repo.add_event(PresenceEvent("a", category, "x", 0.9, i, i + 1, i + 1))
+    assert [e.category for e in repo.events()] == [Category.ANIMAL, Category.PERSON]
+    assert len(repo.events(category="person")) == 1 and repo.events(camera_id="b") == []
+    assert repo.zones("a") is None
+    repo.save_zones("a", ZoneFilter([], [[(0, 0), (1, 0), (1, 0.5)]]))
+    assert not repo.zones("a").accepts((0.9, 0.2)) and repo.zones("a").accepts((0.5, 0.9))

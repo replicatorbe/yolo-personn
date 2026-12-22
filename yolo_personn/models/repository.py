@@ -1,12 +1,16 @@
-"""Base SQLite des véhicules connus et des passages."""
+"""Base SQLite : véhicules connus, plaques, photos de passage, événements et zones."""
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
+from yolo_personn.models.domain import Category, PresenceEvent, Sighting
+from yolo_personn.models.geometry import ZoneFilter
 from yolo_personn.models.plates import Passage, Vehicle, compatible, contains
 
 SCHEMA = """
@@ -16,7 +20,45 @@ CREATE TABLE IF NOT EXISTS passages (
     plate TEXT NOT NULL, confidence REAL NOT NULL, readings INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS passages_seen_at ON passages (seen_at);
+CREATE TABLE IF NOT EXISTS sightings (
+    id TEXT PRIMARY KEY, camera_id TEXT NOT NULL, category TEXT NOT NULL, label TEXT NOT NULL,
+    confidence REAL NOT NULL, started_at REAL NOT NULL, ended_at REAL NOT NULL,
+    photo TEXT, passage_id TEXT
+);
+CREATE INDEX IF NOT EXISTS sightings_started_at ON sightings (started_at);
+CREATE INDEX IF NOT EXISTS sightings_passage ON sightings (passage_id);
+CREATE TABLE IF NOT EXISTS events (
+    id TEXT PRIMARY KEY, camera_id TEXT NOT NULL, category TEXT NOT NULL, label TEXT NOT NULL,
+    confidence REAL NOT NULL, started_at REAL NOT NULL, ended_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_started_at ON events (started_at);
+CREATE TABLE IF NOT EXISTS zones (camera_id TEXT PRIMARY KEY, polygons TEXT NOT NULL);
 """
+
+# Photos, avec leur plaque éventuelle, puis plaques lues sans photo
+VISITS = """
+SELECT * FROM (
+    SELECT s.started_at AS at, s.camera_id AS camera_id, s.label AS label,
+           CASE WHEN s.photo IS NULL THEN NULL ELSE s.id END AS photo_id, p.plate AS plate, p.confidence
+    FROM sightings s LEFT JOIN passages p ON p.id = s.passage_id
+    UNION ALL
+    SELECT p.seen_at, p.camera_id, NULL, NULL, p.plate, p.confidence FROM passages p
+    WHERE NOT EXISTS (SELECT 1 FROM sightings s WHERE s.passage_id = p.id)
+) WHERE 1
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class Visit:
+    """Ligne de l'historique : une photo, une plaque, ou les deux."""
+
+    at: float
+    camera_id: str
+    label: str | None
+    photo_id: str | None
+    plate: str | None
+    confidence: float | None
+    vehicle: Vehicle | None = None
 
 
 def identify(plate: str, vehicles: list[Vehicle]) -> Vehicle | None:
@@ -26,7 +68,7 @@ def identify(plate: str, vehicles: list[Vehicle]) -> Vehicle | None:
     return matches[0] if len(matches) == 1 else None
 
 
-class PlateRepository:
+class Repository:
     def __init__(self, path: str | Path):
         if str(path) != ":memory:":
             path = Path(path)
@@ -34,8 +76,9 @@ class PlateRepository:
             # données personnelles : lisibles par le seul propriétaire, dès la création
             os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
             path.chmod(0o600)
-        self._lock = threading.Lock()  # une connexion partagée par les threads des caméras
+        self._lock = threading.Lock()  # une connexion partagée par les threads
         self._db = sqlite3.connect(path, check_same_thread=False, timeout=10)
+        self._db.create_function("plate_contains", 2, contains, deterministic=True)
         with self._lock, self._db:
             self._db.executescript(SCHEMA)
 
@@ -43,48 +86,124 @@ class PlateRepository:
         with self._lock:
             self._db.close()
 
-    def save_vehicle(self, vehicle: Vehicle) -> None:
+    def _write(self, sql: str, values: tuple = ()) -> int:
         with self._lock, self._db:
-            self._db.execute(
-                "INSERT OR REPLACE INTO vehicles VALUES (?, ?, ?)",
-                (vehicle.plate, vehicle.name, vehicle.group),
-            )
+            return self._db.execute(sql, values).rowcount
+
+    def _read(self, sql: str, values: list | tuple = ()) -> list[tuple]:
+        with self._lock:
+            return self._db.execute(sql, values).fetchall()
+
+    # --- véhicules connus
+
+    def save_vehicle(self, vehicle: Vehicle) -> None:
+        self._write(
+            "INSERT OR REPLACE INTO vehicles VALUES (?, ?, ?)", (vehicle.plate, vehicle.name, vehicle.group)
+        )
 
     def remove_vehicle(self, plate: str) -> bool:
-        with self._lock, self._db:
-            return self._db.execute("DELETE FROM vehicles WHERE plate = ?", (plate,)).rowcount > 0
+        return self._write("DELETE FROM vehicles WHERE plate = ?", (plate,)) > 0
 
     def vehicles(self) -> list[Vehicle]:
-        with self._lock:
-            rows = self._db.execute("SELECT plate, name, grp FROM vehicles ORDER BY grp, name").fetchall()
-        return [Vehicle(*row) for row in rows]
+        return [Vehicle(*r) for r in self._read("SELECT plate, name, grp FROM vehicles ORDER BY grp, name")]
 
-    def add_passage(self, passage: Passage) -> None:
-        p = passage
-        with self._lock, self._db:
-            self._db.execute(
-                "INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)",
-                (p.id, p.camera_id, p.seen_at, p.plate, p.confidence, p.readings),
-            )
+    # --- historique
 
-    def passages(
+    def add_passage(self, p: Passage) -> None:
+        self._write(
+            "INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)",
+            (p.id, p.camera_id, p.seen_at, p.plate, p.confidence, p.readings),
+        )
+
+    def add_sighting(self, s: Sighting) -> None:
+        self._write(
+            "INSERT INTO sightings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                s.id, s.camera_id, s.category, s.label, s.confidence,
+                s.started_at, s.ended_at, s.photo, s.passage_id,
+            ),
+        )  # fmt: skip
+
+    def add_event(self, e: PresenceEvent) -> None:
+        self._write(
+            "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (e.id, e.camera_id, e.category, e.label, e.confidence, e.started_at, e.ended_at),
+        )
+
+    def photo(self, sighting_id: str) -> str | None:
+        rows = self._read("SELECT photo FROM sightings WHERE id = ?", (sighting_id,))
+        return rows[0][0] if rows else None
+
+    def visits(
         self,
         since: float | None = None,
         until: float | None = None,
         camera_id: str | None = None,
         plate: str | None = None,
-    ) -> list[Passage]:
-        query = "SELECT camera_id, seen_at, plate, confidence, readings, id FROM passages WHERE 1"
-        values: list[float | str] = []
-        for clause, value in (("seen_at >= ?", since), ("seen_at < ?", until), ("camera_id = ?", camera_id)):
+        unknown: bool = False,
+        limit: int | None = None,
+        offset: int = 0,
+        newest_first: bool = False,
+    ) -> list[Visit]:
+        """`unknown` : seulement les passages qui ne correspondent à aucun véhicule enregistré."""
+        sql, values = VISITS, []
+        for clause, value in (
+            ("at >= ?", since),
+            ("at < ?", until),
+            ("camera_id = ?", camera_id),
+            ("plate IS NOT NULL AND plate_contains(plate, ?)", plate),
+        ):
             if value is not None:
-                query += f" AND {clause}"
+                sql += f" AND {clause}"
                 values.append(value)
-        with self._lock:
-            rows = self._db.execute(query + " ORDER BY seen_at", values).fetchall()
-        found = [Passage(*row) for row in rows]
-        return found if plate is None else [p for p in found if contains(p.plate, plate)]
+        known = self.vehicles()
+        sql += " ORDER BY at DESC" if newest_first else " ORDER BY at"
+        if limit is not None and not unknown:
+            sql += " LIMIT ? OFFSET ?"
+            values += [limit, offset]
+        visits = [Visit(*row, identify(row[4], known) if row[4] else None) for row in self._read(sql, values)]
+        if unknown:
+            visits = [v for v in visits if v.vehicle is None]
+            visits = visits[offset:] if limit is None else visits[offset : offset + limit]
+        return visits
 
-    def purge(self, before: float) -> int:
-        with self._lock, self._db:
-            return self._db.execute("DELETE FROM passages WHERE seen_at < ?", (before,)).rowcount
+    def events(
+        self, camera_id: str | None = None, category: str | None = None, limit: int = 100, offset: int = 0
+    ) -> list[PresenceEvent]:
+        sql, values = "SELECT * FROM events WHERE 1", []
+        for column, value in (("camera_id", camera_id), ("category", category)):
+            if value:
+                sql += f" AND {column} = ?"
+                values.append(value)
+        rows = self._read(sql + " ORDER BY started_at DESC LIMIT ? OFFSET ?", [*values, limit, offset])
+        return [
+            PresenceEvent(camera, Category(cat), label, confidence, start, end, end, id)
+            for id, camera, cat, label, confidence, start, end in rows
+        ]
+
+    # --- conservation
+
+    def purge_passages(self, before: float) -> int:
+        return self._write("DELETE FROM passages WHERE seen_at < ?", (before,))
+
+    def expired_photos(self, before: float) -> list[str]:
+        sql = "SELECT photo FROM sightings WHERE started_at < ? AND photo IS NOT NULL"
+        return [row[0] for row in self._read(sql, (before,))]
+
+    def purge_history(self, before: float) -> int:
+        return self._write("DELETE FROM sightings WHERE started_at < ?", (before,)) + self._write(
+            "DELETE FROM events WHERE started_at < ?", (before,)
+        )
+
+    # --- zones tracées dans l'interface
+
+    def zones(self, camera_id: str) -> ZoneFilter | None:
+        rows = self._read("SELECT polygons FROM zones WHERE camera_id = ?", (camera_id,))
+        if not rows:
+            return None
+        data = json.loads(rows[0][0])
+        return ZoneFilter(data["include"], data["exclude"])
+
+    def save_zones(self, camera_id: str, zones: ZoneFilter) -> None:
+        polygons = json.dumps({"include": zones.include, "exclude": zones.exclude})
+        self._write("INSERT OR REPLACE INTO zones VALUES (?, ?)", (camera_id, polygons))

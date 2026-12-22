@@ -19,6 +19,7 @@ MARGIN = 0.05
 
 @dataclass(slots=True)
 class _Session:
+    track_id: int
     last_ts: float
     readings: list[PlateReading] = field(default_factory=list)
     done: bool = False
@@ -47,7 +48,7 @@ class PlateCollector:
         for track in tracks:
             if track.category is not Category.VEHICLE:
                 continue
-            session = self._sessions.setdefault(track.id, _Session(ts))
+            session = self._sessions.setdefault(track.id, _Session(track.id, ts))
             session.last_ts = ts
             if session.done or track.box.x2 - track.box.x1 < self._min_width:
                 continue
@@ -78,5 +79,6 @@ class PlateCollector:
         if any(compatible(p.plate, result.plate) for p in self._recent):
             return []
         passage = Passage(self._camera_id, ts, result.plate, result.confidence, result.readings)
+        passage.track_id = session.track_id
         self._recent.append(passage)
         return [passage]

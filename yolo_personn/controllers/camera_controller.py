@@ -10,18 +10,21 @@ import cv2
 import numpy as np
 
 from yolo_personn.config import CameraConfig
-from yolo_personn.models.domain import Detection
+from yolo_personn.models.domain import Category, Detection, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
 from yolo_personn.models.plates import Passage
-from yolo_personn.models.repository import PlateRepository, identify
+from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.detector import Detector
 from yolo_personn.services.motion import MotionDetector
 from yolo_personn.services.mqtt import Transport
+from yolo_personn.services.photo_session import PhotoCollector
+from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.presence import PresenceEngine
 from yolo_personn.services.tracker import Tracker
 from yolo_personn.services.video import Frame, VideoSource
 from yolo_personn.views.mqtt_messages import MqttView
+from yolo_personn.views.renderer import render
 
 log = logging.getLogger(__name__)
 HEARTBEAT_S = 1.0  # même sans mouvement, une personne immobile doit rester détectée
@@ -35,19 +38,26 @@ class CameraController:
         detector: Detector,
         transport: Transport,
         view: MqttView,
+        repository: Repository,
         plates: PlateCollector | None = None,
-        repository: PlateRepository | None = None,
+        store: PhotoStore | None = None,
         record: bool = True,
     ):
-        self._config = config
+        """`record` : False pour un essai, rien n'est alors enregistré."""
+        self.config = self._config = config
         self._source = source
         self._detector = detector
         self._transport = transport
         self._view = view
-        self._plates = plates
         self._repository = repository
+        self._plates = plates
+        self._store = store
+        self._photos = PhotoCollector(config.id, config.photos) if store and config.photos else None
         self._record = record
-        self._zones = ZoneFilter(config.zones.include, config.zones.exclude)
+        # une zone tracée dans l'interface remplace celle du fichier de configuration
+        self.zones = repository.zones(config.id) or ZoneFilter(config.zones.include, config.zones.exclude)
+        self._last: tuple[np.ndarray, list[Detection]] | None = None
+        self.present: dict[Category, PresenceEvent] = {}
         self._motion = MotionDetector()
         self._tracker = Tracker(config.min_hits, config.rest_after_s)
         self._presence = PresenceEngine(config.id, config.clear_s)
@@ -77,6 +87,8 @@ class CameraController:
                 log.exception("%s : image ignorée", self._config.id)
         if self._plates is not None:
             self._publish_plates(self._plates.close())
+        if self._photos is not None:
+            self._save_photos(self._photos.close())
         self._publish(self._presence.close())
 
     def _step(self, frame: Frame | None) -> None:
@@ -97,10 +109,22 @@ class CameraController:
         self._last_analysis = frame.ts
         self.analysed += 1
         image = self._undistort(frame.image)
-        tracks = self._tracker.update(self._detect(image), frame.ts)
+        detections = self._detect(image)
+        self._last = (image, detections)
+        tracks = self._tracker.update(detections, frame.ts)
         self._publish(self._presence.update(tracks, frame.ts))
+        photos = self._photos.update(image, tracks, frame.ts) if self._photos is not None else []
         if self._plates is not None:
             self._publish_plates(self._plates.update(image, tracks, frame.ts))
+        self._save_photos(photos)
+
+    @property
+    def online(self) -> bool:
+        return bool(self._online)
+
+    def snapshot(self) -> bytes | None:
+        """Dernière image analysée, avec les objets détectés."""
+        return render(*self._last) if self._last is not None else None
 
     def _undistort(self, image: np.ndarray) -> np.ndarray:
         """Rend à l'image son ratio réel : les flux secondaires sont souvent écrasés en largeur."""
@@ -112,13 +136,13 @@ class CameraController:
 
     def _detect(self, image: np.ndarray) -> list[Detection]:
         height, width = image.shape[:2]
-        thresholds = self._config.confidence
+        thresholds, zones = self._config.confidence, self.zones
         return [
             d
             for d in self._detector.detect(image, min(thresholds.values()))
             if d.category in thresholds
             and d.confidence >= thresholds[d.category]
-            and self._zones.accepts((d.box.foot[0] / width, d.box.foot[1] / height))
+            and zones.accepts((d.box.foot[0] / width, d.box.foot[1] / height))
         ]
 
     def _set_online(self, online: bool) -> None:
@@ -128,17 +152,30 @@ class CameraController:
 
     def _publish_plates(self, passages: list[Passage]) -> None:
         for passage in passages:
-            vehicle = None
-            if self._repository is not None:
-                vehicle = identify(passage.plate, self._repository.vehicles())
-                if self._record:
-                    self._repository.add_passage(passage)
+            vehicle = identify(passage.plate, self._repository.vehicles())
+            if self._record:
+                self._repository.add_passage(passage)
+                if self._photos is not None:
+                    self._photos.attach(passage.track_id, passage.id)
             # la plaque elle-même n'est jamais journalisée
             log.info("%s : plaque lue (%s)", self._config.id, "connue" if vehicle else "inconnue")
             self._transport.send(self._view.plate(passage, self._config.name, vehicle))
 
+    def _save_photos(self, photos: list[tuple[Sighting, np.ndarray]]) -> None:
+        if not self._record:
+            return
+        for sighting, image in photos:
+            sighting.photo = self._store.save(sighting, image)
+            self._repository.add_sighting(sighting)
+
     def _publish(self, events) -> None:
         for event in events:
+            if event.ended_at is None:
+                self.present[event.category] = event
+            else:
+                self.present.pop(event.category, None)
+                if self._record:
+                    self._repository.add_event(event)
             log.info(
                 "%s : %s %s (%s, %.2f)",
                 self._config.id,

@@ -15,6 +15,7 @@ def env(monkeypatch, tmp_path):
     values = {
         "NVR_HOST": "nvr.example", "NVR_USER": "viewer", "NVR_PASSWORD": SECRET,
         "MQTT_HOST": "broker.example", "MQTT_PORT": "1883", "MQTT_USER": "", "MQTT_PASSWORD": "",
+        "WEB_USER": "admin", "WEB_PASSWORD": "",
     }  # fmt: skip
     for key, value in values.items():
         monkeypatch.setenv(key, value)
@@ -64,6 +65,7 @@ def test_missing_variable_is_named(monkeypatch):
         "mqtt: {host: h}\ncameras: [{id: a, name: A, url: u, typo: 1}]",
         "mqtt: {host: h}\ncameras: [{id: a/b, name: A, url: u}]",
         "mqtt: {host: h}\ncameras: [{id: a, name: A, url: u, plates: true, confidence: {person: 0.5}}]",
+        "mqtt: {host: h}\nweb: {host: 0.0.0.0}\ncameras: [{id: a, name: A, url: u}]",
         "mqtt: [",
     ],
 )

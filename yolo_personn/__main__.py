@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import logging
 import os
 import signal
 import sys
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 from yolo_personn.config import Config, ConfigError, load_config
+from yolo_personn.models.period import parse_end, parse_start
 from yolo_personn.models.plates import MIN_LENGTH, Vehicle, clean
-from yolo_personn.models.repository import PlateRepository, identify
+from yolo_personn.models.repository import Repository
+from yolo_personn.views.csv_export import write_visits
+from yolo_personn.views.labels import label_fr
 
 
 def _run(config: Config, args: argparse.Namespace) -> int:
@@ -96,15 +98,14 @@ def _replay(config: Config, args: argparse.Namespace) -> int:
         raise ConfigError(f"vidéo absente : {args.video}")
     detector = YoloDetector(config.detector.model, config.detector.device, config.detector.imgsz)
     source = FileSource(str(args.video))
-    repository = PlateRepository(config.plates.database) if camera.plates else None
     CameraController(
         camera,
         source,
         detector,
         ConsoleTransport(),
         make_view(config),
+        Repository(config.storage.database),
         make_collectors(config, [camera]).get(camera.id),
-        repository,
         record=False,
     ).run()
     return 0
@@ -117,15 +118,18 @@ def _plate(text: str) -> str:
     return plate
 
 
-def _moment(text: str) -> datetime:
-    try:
-        return datetime.fromisoformat(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError("attendu : 2026-01-31 ou 2026-01-31T18:30") from None
+def _period(parse):
+    def convert(text: str) -> float:
+        try:
+            return parse(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError("attendu : 2026-01-31 ou 2026-01-31T18:30") from None
+
+    return convert
 
 
 def _vehicles(config: Config, args: argparse.Namespace) -> int:
-    repository = PlateRepository(config.plates.database)
+    repository = Repository(config.storage.database)
     if args.operation == "add":
         repository.save_vehicle(Vehicle(args.plate, args.name, args.group))
     elif args.operation == "remove" and not repository.remove_vehicle(args.plate):
@@ -137,37 +141,22 @@ def _vehicles(config: Config, args: argparse.Namespace) -> int:
 
 
 def _passages(config: Config, args: argparse.Namespace) -> int:
-    until = args.until
-    if until is not None and len(args.until_text) == 10:
-        until += timedelta(days=1)  # une date seule désigne la journée entière
-    repository = PlateRepository(config.plates.database)
-    found = repository.passages(
-        args.since.timestamp() if args.since else None,
-        until.timestamp() if until else None,
-        args.camera,
-        clean(args.plate) if args.plate else None,
+    plate = clean(args.plate) if args.plate else None
+    visits = Repository(config.storage.database).visits(
+        args.since, args.until, args.camera, plate, unknown=args.unknown
     )
-    known = repository.vehicles()
-    rows = []
-    for p in found:
-        vehicle = identify(p.plate, known)
-        if args.unknown and vehicle:
-            continue
-        seen = datetime.fromtimestamp(p.seen_at).isoformat(sep=" ", timespec="seconds")
-        name, group = (vehicle.name, vehicle.group) if vehicle else ("", "")
-        rows.append((seen, p.camera_id, p.plate, name, group, f"{p.confidence:.2f}"))
     if args.csv:
         # créé lisible par le seul propriétaire ; utf-8-sig : accents corrects dans un tableur
         descriptor = os.open(args.csv, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
         with open(descriptor, "w", newline="", encoding="utf-8-sig") as file:
-            writer = csv.writer(file, delimiter=";")
-            writer.writerow(("date", "camera", "plaque", "nom", "groupe", "confiance"))
-            writer.writerows(rows)
-        print(f"{len(rows)} passage(s) dans {args.csv}")
+            write_visits(file, visits)
+        print(f"{len(visits)} passage(s) dans {args.csv}")
         return 0
-    for seen, camera, plate, name, group, _ in rows:
-        print(f"{seen}  {camera:<16} {plate:<10} {name} {f'({group})' if group else ''}".rstrip())
-    print(f"{len(rows)} passage(s)")
+    for v in visits:
+        seen = datetime.fromtimestamp(v.at).isoformat(sep=" ", timespec="seconds")
+        name = v.vehicle.name + (f" ({v.vehicle.group})" if v.vehicle.group else "") if v.vehicle else ""
+        print(f"{seen}  {v.camera_id:<16} {label_fr(v.label):<10} {v.plate or '-':<10} {name}".rstrip())
+    print(f"{len(visits)} passage(s)")
     return 0
 
 
@@ -198,20 +187,19 @@ def main(argv: list[str] | None = None) -> int:
     for operation in vehicles.choices.values():
         operation.set_defaults(action=_vehicles)
 
-    passages = commands.add_parser("passages", help="chercher dans l'historique des plaques")
-    passages.add_argument("--from", dest="since", type=_moment, help="début, ex. 2026-01-31T18:30")
-    passages.add_argument("--to", dest="until_text", help="fin ; une date seule comprend toute la journée")
+    passages = commands.add_parser("passages", help="chercher dans l'historique des passages")
+    passages.add_argument(
+        "--from", dest="since", type=_period(parse_start), help="début, ex. 2026-01-31T18:30"
+    )
+    passages.add_argument(
+        "--to", dest="until", type=_period(parse_end), help="fin ; une date seule comprend toute la journée"
+    )
     passages.add_argument("--plate", help="plaque ou morceau, « ? » pour un caractère inconnu")
     passages.add_argument("--camera")
     passages.add_argument("--unknown", action="store_true", help="seulement les véhicules non enregistrés")
     passages.add_argument("--csv", type=Path, help="exporter dans un fichier")
     passages.set_defaults(action=_passages)
     args = parser.parse_args(argv)
-    if args.command == "passages":
-        try:
-            args.until = _moment(args.until_text) if args.until_text else None
-        except argparse.ArgumentTypeError as exc:
-            parser.error(f"--to : {exc}")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:

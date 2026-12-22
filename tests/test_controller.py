@@ -8,7 +8,7 @@ from yolo_personn.config import CameraConfig
 from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.models.domain import Category
 from yolo_personn.models.plates import Passage, Vehicle
-from yolo_personn.models.repository import PlateRepository
+from yolo_personn.models.repository import Repository
 from yolo_personn.services.motion import MotionDetector
 from yolo_personn.services.video import FileSource, Frame, LiveSource
 from yolo_personn.views.mqtt_messages import MqttView
@@ -45,7 +45,9 @@ class ScriptedDetector:
 def make(frames, detector, **settings):
     transport = FakeTransport()
     config = CameraConfig(id="cam", name="Cam", url="x", **settings)
-    controller = CameraController(config, ListSource(frames), detector, transport, MqttView("base"))
+    controller = CameraController(
+        config, ListSource(frames), detector, transport, MqttView("base"), Repository(":memory:")
+    )
     return controller, transport
 
 
@@ -134,7 +136,7 @@ class OnePlate:
 
 def test_plate_is_recorded_identified_published_and_never_logged(caplog):
     caplog.set_level("INFO")
-    repository = PlateRepository(":memory:")
+    repository = Repository(":memory:")
     repository.save_vehicle(Vehicle("1ABC234", "Maman", "famille"))
     config = CameraConfig(id="cam", name="Cam", url="x", plates=True)
     for record in (False, True):
@@ -145,11 +147,11 @@ def test_plate_is_recorded_identified_published_and_never_logged(caplog):
             ScriptedDetector(),
             transport,
             MqttView("base"),
-            OnePlate(),
             repository,
-            record,
+            OnePlate(),
+            record=record,
         ).run()
-        assert len(repository.passages()) == int(record)
+        assert len(repository.visits()) == int(record)
     (message,) = [m for m in transport.messages if m.topic == "base/cam/plate"]
     body = json.loads(message.payload)
     assert not message.retain
