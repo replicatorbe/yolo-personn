@@ -20,9 +20,12 @@ Ouvrir http://127.0.0.1:8080 pendant que l'application tourne.
 | Page | Usage |
 |---|---|
 | Direct | images et présences ; toucher une caméra pour tracer ses zones |
-| Passages | photos et plaques par période, caméra ou plaque, export CSV |
+| Passages | photos et plaques par période, caméra, type ou plaque, export CSV ; une sortie = une carte |
 | Présences | historique des personnes, animaux et véhicules détectés |
 | Véhicules | plaques connues, avec nom et groupe |
+
+Les personnes, véhicules connus et places de parking vus à moins de 2 minutes d'écart forment une même sortie, avec
+« Départ » ou « Arrivée » si une place change. « Sans regrouper » montre chaque passage.
 
 Une zone enregistrée s'applique aussitôt et remplace celles de `config.yaml` pour cette caméra.
 
