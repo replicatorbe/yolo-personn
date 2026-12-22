@@ -55,6 +55,7 @@ uv run yolo-personn passages --from 2026-01-10T22:00 --to 2026-01-11T06:00
 uv run yolo-personn passages --unknown                                   # véhicules non enregistrés
 uv run yolo-personn passages --plate "AB?23"                             # morceau, ? = caractère inconnu
 uv run yolo-personn passages --camera portail
+uv run yolo-personn passages --category person                           # person, animal ou vehicle
 uv run yolo-personn passages --from 2026-01-10 --to 2026-01-12 --csv liste.csv
 ```
 
@@ -67,3 +68,14 @@ uv run yolo-personn replay portail video.mp4     # rejoue une vidéo avec les r�
 ```
 
 Trop de fausses détections : monter `confidence` ou exclure une zone dans l'interface. Objets manqués : baisser `confidence`.
+
+## Régler une place de parking
+
+Le sol (gravier, pavés) a du grain, une carrosserie est lisse. `spots` mesure ce grain dans une petite zone.
+
+1. Prendre une caméra fixe. Poser `box` sur le capot ou le toit de la voiture garée, sans vitre ni bord de carrosserie.
+2. Lancer l'application : le journal indique `place … occupée (grain 0.012)`, puis la valeur place vide.
+3. Mettre `threshold` entre les deux. Si la caméra passe en noir et blanc la nuit, faire de même pour
+   `infrared_threshold`, en vérifiant aussi l'aube et le crépuscule.
+
+Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.

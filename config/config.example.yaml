@@ -44,6 +44,15 @@ defaults:                   # valeurs de toutes les caméras, remplaçables cam�
     animal: 0.45
     vehicle: 0.45
 
+alerts:                     # facultatif : message sur yolo-personn/alert
+  - id: nuit
+    name: Personne la nuit
+    categories: [person]    # person, animal, vehicle
+    cameras: [entree, jardin]   # [] : toutes
+    from: "23:00"           # heure locale ; from égal à to : toute la journée
+    to: "06:00"
+    repeat_s: 300           # délai minimal entre deux alertes, toutes caméras confondues
+
 cameras:
   - id: entree              # utilisé dans les sujets MQTT : a-z, 0-9, _ et -
     name: Entrée
@@ -52,7 +61,7 @@ cameras:
 
   - id: portail
     name: Portail
-    photos: [vehicle]       # une photo par passage : person, animal, vehicle
+    photos: [person, vehicle]   # une photo par passage : person, animal, vehicle
     plates: true            # lecture des plaques : flux principal (subtype=0) et plaque d'au moins 100 pixels
     fps: 6
     url: rtsp://${NVR_USER}:${NVR_PASSWORD}@${NVR_HOST}:554/cam/realmonitor?channel=3&subtype=0
@@ -76,3 +85,9 @@ cameras:
       rotate: 90            # sens horaire, pour remettre la plaque à l'horizontale : 0, 90, 180, 270
       squeeze: 0.6          # largeur gardée après rotation, si la vue plongeante étire la plaque ; 1 : aucune
     url: rtsp://${NVR_USER}:${NVR_PASSWORD}@${NVR_HOST}:554/cam/realmonitor?channel=4&subtype=0
+    spots:                  # places de parking : occupée ou vide, réglage dans docs/utilisation.md
+      - id: place1
+        name: Voiture de Maman
+        box: [0.0, 0.4, 0.08, 0.6]   # petite zone sur le capot ou le toit de la voiture garée
+        threshold: 0.05     # grain au-dessus duquel la place est vide
+        # infrared_threshold: 0.035  # si la caméra passe en noir et blanc la nuit

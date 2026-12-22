@@ -11,6 +11,8 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 | `yolo-personn/<camera>/<categorie>/attributes` | JSON du dernier événement | oui |
 | `yolo-personn/<camera>/event` | JSON au début et à la fin d'une présence | non |
 | `yolo-personn/<camera>/plate` | JSON d'une plaque lue | non |
+| `yolo-personn/<camera>/spot/<place>` | JSON de l'état d'une place de parking | oui |
+| `yolo-personn/alert` | JSON d'une alerte | non |
 
 ```json
 {
@@ -58,12 +60,69 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
   désigner plusieurs.
 - Ne pas ouvrir un portail sur cette seule information : une plaque se copie avec une feuille imprimée.
 
+## Places de parking
+
+```json
+{
+  "schema": 1,
+  "camera": "allee",
+  "camera_name": "Allée",
+  "spot": "place1",
+  "name": "Voiture de Maman",
+  "occupied": true,
+  "since": "2026-01-15T18:02:10+01:00"
+}
+```
+
+- `occupied` dit qu'une voiture est sur la place, sans dire laquelle : un visiteur garé là compte aussi.
+- `since` vaut `null` tant que la place n'a pas changé depuis le démarrage de l'application.
+- Le changement est publié une quinzaine de secondes après le mouvement.
+- Ce message est conservé et dit si quelqu'un est chez vous : protéger le broker par un mot de passe.
+
+## Alertes
+
+```json
+{
+  "schema": 1,
+  "rule": "nuit",
+  "name": "Personne la nuit",
+  "camera": "jardin",
+  "camera_name": "Jardin",
+  "category": "person",
+  "label": "person",
+  "confidence": 0.78,
+  "event": "3f9c1a7be204",
+  "at": "2026-01-15T02:14:09+01:00"
+}
+```
+
+- `event` est l'`id` de la présence publiée sur `yolo-personn/<camera>/event`.
+- Une alerte par présence, et au plus une par règle toutes les `repeat_s` secondes.
+
 ## Home Assistant
 
 Mettre `mqtt.discovery.enabled: true` : un appareil par caméra et un capteur binaire par catégorie sont créés
-automatiquement, plus un capteur « Plaque » pour les caméras qui les lisent. Repasser à `false` puis relancer l'application les supprime.
+automatiquement, plus un capteur « Plaque » pour les caméras qui les lisent, un capteur
+binaire par place de parking et un capteur « Dernière alerte ». Repasser à `false` puis relancer l'application les supprime.
+
+Notification à chaque alerte :
+
+```yaml
+automation:
+  - alias: Personne la nuit
+    triggers:
+      - trigger: mqtt
+        topic: yolo-personn/alert
+    actions:
+      - action: notify.notify
+        data:
+          message: "{{ trigger.payload_json.name }} : {{ trigger.payload_json.camera_name }}"
+```
 
 ## Jeedom
 
 Avec un plugin MQTT, créer des commandes info sur les sujets `state` (valeurs `ON` / `OFF`), ou lire le JSON
 de `event`.
+
+Pour les places et les alertes, créer une commande info sur `yolo-personn/<camera>/spot/<place>` ou
+`yolo-personn/alert`, puis un scénario déclenché par sa mise à jour.

@@ -73,6 +73,15 @@ Les passages sont gardés dans `data/yolo-personn.db` pendant `plates.retention_
 `photos: [vehicle]` garde la meilleure image de chaque véhicule qui passe, reliée à sa plaque si elle est lue.
 Photos et présences sont effacées après `storage.retention_days` jours, 30 par défaut.
 
+`photos: [person]` garde de même la meilleure image de chaque personne ; un flux HD (`subtype=0`) rend les visages
+bien plus nets. La photo d'une plaque lue par `plate_area` est toujours gardée.
+
+## Places de parking et alertes (option)
+
+`spots` dit si une place est occupée, de jour comme de nuit, même quand la plaque est illisible. `alerts` publie un
+message quand une personne est vue pendant les heures choisies. Réglages dans
+[docs/utilisation.md](docs/utilisation.md), messages dans [docs/mqtt.md](docs/mqtt.md).
+
 ## Interface web
 
 http://127.0.0.1:8080 pendant que l'application tourne : direct, passages, présences, véhicules connus et tracé
