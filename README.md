@@ -48,7 +48,7 @@ uv run yolo-personn replay entree video.mp4  # rejoue une vidéo avec les régla
 
 Sur un Mac, empêcher la mise en veille : `caffeinate -is uv run yolo-personn run`.
 
-Les messages, Home Assistant et Jeedom sont décrits dans [docs/mqtt.md](docs/mqtt.md). Protéger le broker par
+Toutes les commandes sont dans [docs/utilisation.md](docs/utilisation.md). Les messages, Home Assistant et Jeedom sont décrits dans [docs/mqtt.md](docs/mqtt.md). Protéger le broker par
 un mot de passe : ces messages disent quand un lieu est occupé.
 
 ## Plaques (option)
@@ -60,13 +60,7 @@ uv sync --extra plates
 Ajouter `plates: true` et le flux principal (HD) à la caméra concernée, voir `config/config.example.yaml`.
 La plaque doit faire environ 100 pixels de large : une vue générale de la rue ne suffit pas.
 
-```bash
-uv run yolo-personn vehicles add 1-ABC-234 "Maman" --group famille
-uv run yolo-personn vehicles list
-uv run yolo-personn passages --from 2026-01-10 --to 2026-01-12              # tous les passages
-uv run yolo-personn passages --from 2026-01-10T22:00 --unknown --csv nuit.csv
-uv run yolo-personn passages --plate "AB?23"                                # morceau de plaque
-```
+Véhicules connus, recherche et export : voir [docs/utilisation.md](docs/utilisation.md).
 
 Les passages sont gardés dans `data/plates.db` pendant `plates.retention_days` jours (0 : sans limite).
 
