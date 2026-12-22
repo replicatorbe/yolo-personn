@@ -67,3 +67,12 @@ cameras:
       include: []
       exclude:
         - [[0.0, 0.0], [1.0, 0.0], [1.0, 0.2], [0.0, 0.2]]
+
+  - id: allee
+    name: Allée
+    plates: true
+    plate_area:             # place de parking vue du dessus : lecture dans une zone fixe, à l'arrivée du véhicule
+      box: [0.0, 0.2, 0.25, 0.75]   # gauche, haut, droite, bas, en fractions de l'image
+      rotate: 90            # sens horaire, pour remettre la plaque à l'horizontale : 0, 90, 180, 270
+      squeeze: 0.6          # largeur gardée après rotation, si la vue plongeante étire la plaque ; 1 : aucune
+    url: rtsp://${NVR_USER}:${NVR_PASSWORD}@${NVR_HOST}:554/cam/realmonitor?channel=4&subtype=0

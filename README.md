@@ -58,6 +58,12 @@ uv sync --extra plates
 Ajouter `plates: true` et le flux principal (HD) à la caméra concernée, voir `config/config.example.yaml`.
 La plaque doit faire environ 100 pixels de large : une vue générale de la rue ne suffit pas.
 
+De nuit, phares et feux éblouissent la caméra : la plaque est souvent illisible, et l'application préfère ne rien
+enregistrer plutôt qu'inventer.
+
+Caméra au-dessus d'une place de parking : `plate_area` lit la plaque dans une zone fixe, une fois par arrivée,
+après rotation de l'image. Une voiture déjà garée au démarrage n'est pas signalée.
+
 Véhicules connus, recherche et export : voir [docs/utilisation.md](docs/utilisation.md).
 
 Les passages sont gardés dans `data/yolo-personn.db` pendant `plates.retention_days` jours (0 : sans limite).
