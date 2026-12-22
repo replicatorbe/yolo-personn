@@ -1,0 +1,122 @@
+import json
+
+import cv2
+import numpy as np
+from helpers import FakeTransport, det
+
+from yolo_personn.config import CameraConfig
+from yolo_personn.controllers.camera_controller import CameraController
+from yolo_personn.models.domain import Category
+from yolo_personn.services.motion import MotionDetector
+from yolo_personn.services.video import FileSource, Frame, LiveSource
+from yolo_personn.views.mqtt_messages import MqttView
+
+BLACK = np.zeros((576, 704, 3), np.uint8)
+
+
+class ListSource:
+    def __init__(self, frames):
+        self._frames = frames
+
+    def start(self): ...
+
+    def stop(self): ...
+
+    def frames(self, fps):
+        yield from self._frames
+
+
+class ScriptedDetector:
+    """Rend les détections prévues pour l'instant de l'image (codé dans le premier pixel)."""
+
+    def __init__(self, detections=(), error_at=None):
+        self.detections, self.shapes, self.calls, self.error_at = list(detections), [], 0, error_at
+
+    def detect(self, image, min_confidence):
+        self.calls += 1
+        self.shapes.append(image.shape)
+        if self.calls == self.error_at:
+            raise RuntimeError("boom")
+        return self.detections
+
+
+def make(frames, detector, **settings):
+    transport = FakeTransport()
+    config = CameraConfig(id="cam", name="Cam", url="x", **settings)
+    controller = CameraController(config, ListSource(frames), detector, transport, MqttView("base"))
+    return controller, transport
+
+
+def still(n, step=0.25):
+    return [Frame(BLACK, i * step) for i in range(n)]
+
+
+def test_person_is_published_from_start_to_end():
+    controller, transport = make(still(20), ScriptedDetector([det()]))
+    controller.run()
+    assert transport.on("person/state") == ["OFF", "ON", "OFF"]
+    assert [json.loads(p)["type"] for p in transport.on("/event")] == ["start", "end"]
+    assert transport.on("cam/status") == ["offline", "online"]
+
+
+def test_still_scene_is_analysed_once_per_second():
+    detector = ScriptedDetector()
+    make(still(40), detector)[0].run()
+    assert detector.calls == 10
+
+
+def test_image_is_restored_to_its_real_ratio():
+    detector = ScriptedDetector()
+    make(still(1), detector, aspect="16:9")[0].run()
+    assert detector.shapes == [(396, 704, 3)]
+
+
+def test_threshold_category_and_zone_filters():
+    weak, animal = det(conf=0.3), det(Category.ANIMAL)
+    top = [[(0, 0), (1, 0), (1, 0.5), (0, 0.5)]]
+    outside = det(x=100, y=50)
+    for detections, settings in (
+        ([weak], {}),
+        ([animal], {"confidence": {"person": 0.4}}),
+        ([outside], {"zones": {"exclude": top}}),
+    ):
+        controller, transport = make(still(20), ScriptedDetector(detections), **settings)
+        controller.run()
+        assert transport.on("/event") == []
+
+
+def test_lost_stream_is_announced_and_an_error_does_not_stop_the_loop():
+    frames = still(8) + [None] + [Frame(BLACK, 3 + i * 0.25) for i in range(8)]
+    controller, transport = make(frames, ScriptedDetector([det()], error_at=1))
+    controller.run()
+    assert transport.on("cam/status") == ["offline", "online", "offline", "online"]
+    assert "ON" in transport.on("person/state")
+
+
+def test_motion_and_scene_change():
+    motion = MotionDetector()
+    motion.update(BLACK)
+    assert not motion.update(BLACK).moving
+    walker = BLACK.copy()
+    walker[300:380, 300:330] = 200
+    result = motion.update(walker)
+    assert result.moving and not result.scene_changed
+    assert motion.update(np.full_like(BLACK, 200)).scene_changed
+
+
+def test_file_source_samples_at_requested_rate(tmp_path):
+    path = str(tmp_path / "v.avi")
+    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"MJPG"), 20, (64, 64))
+    for _ in range(40):
+        writer.write(np.zeros((64, 64, 3), np.uint8))
+    writer.release()
+    stamps = [f.ts for f in FileSource(path, start_ts=0).frames(4)]
+    assert len(stamps) == 8 and stamps[1] == 0.25
+
+
+def test_unreachable_stream_reports_offline_without_leaking_the_url(caplog):
+    source = LiveSource("cam", "rtsp://user:hunter2@127.0.0.1:9/x")
+    source.start()
+    assert next(source.frames(10)) is None
+    source.stop()
+    assert "indisponible" in caplog.text and "hunter2" not in caplog.text

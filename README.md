@@ -4,7 +4,7 @@ Détection de **personnes**, d'**animaux** et de **véhicules** sur des caméras
 existantes, avec publication des résultats en **MQTT** pour Home Assistant, Jeedom ou tout autre
 client. La lecture des plaques d'immatriculation est prévue dans un second temps.
 
-> Projet en cours de conception : le code applicatif n'est pas encore disponible.
+> Première version : détection et MQTT. Plaques et interface web ne sont pas encore disponibles.
 
 ## Principes
 
@@ -13,21 +13,66 @@ client. La lecture des plaques d'immatriculation est prévue dans un second temp
 - MQTT universel : messages JSON documentés, découverte automatique Home Assistant en option.
 - Architecture MVC : modèles, vues et contrôleurs séparés, services interchangeables.
 
-## Feuille de route
+## Fonctionnement
 
-1. Détection des personnes, animaux et véhicules, publication MQTT
-2. Lecture et historique des plaques
-3. Interface web et tracé des zones
-4. Affinage du modèle
-
-## Configuration des secrets
-
-```bash
-cp .env.example .env
-git config core.hooksPath .githooks   # contrôle anti-secrets avant chaque commit (requiert gitleaks)
+```text
+flux RTSP → mouvement → YOLO → suivi et zones → présence → MQTT
 ```
 
-`.env`, la configuration réelle, les images et les bases de données sont ignorés par git.
+- Un objet est confirmé sur plusieurs images avant d'être signalé.
+- Un véhicule garé ou une statue d'animal, qui n'ont jamais bougé, ne sont pas signalés.
+- Un véhicule qui se gare n'est plus « présent » après `rest_after_s` ; son départ est un nouvel événement.
+- Aucune image n'est enregistrée.
+
+## Installation
+
+Prérequis : macOS ou Linux, [uv](https://docs.astral.sh/uv/), un broker MQTT et des caméras RTSP.
+
+```bash
+uv sync
+cp .env.example .env                               # adresses et identifiants
+cp config/config.example.yaml config/config.yaml   # caméras et réglages
+```
+
+`.env` et `config/config.yaml` sont ignorés par git. Le modèle est téléchargé au premier lancement.
+
+## Utilisation
+
+```bash
+uv run yolo-personn check                  # teste chaque caméra et le broker
+uv run yolo-personn run --dry-run          # affiche les messages sans les envoyer
+uv run yolo-personn run                    # surveille et publie
+uv run yolo-personn replay entree video.mp4  # rejoue une vidéo avec les réglages d'une caméra
+```
+
+Sur un Mac, empêcher la mise en veille : `caffeinate -is uv run yolo-personn run`.
+
+Les messages, Home Assistant et Jeedom sont décrits dans [docs/mqtt.md](docs/mqtt.md). Protéger le broker par
+un mot de passe : ces messages disent quand un lieu est occupé.
+
+## Architecture (MVC)
+
+| Couche | Dossier | Rôle |
+|---|---|---|
+| Modèles | `yolo_personn/models/` | domaine et géométrie des zones |
+| Vues | `yolo_personn/views/` | format des messages MQTT |
+| Contrôleurs | `yolo_personn/controllers/` | boucle d'une caméra |
+| Services | `yolo_personn/services/` | vidéo, mouvement, détection, suivi, présence, transport MQTT |
+
+## Développement
+
+```bash
+git config core.hooksPath .githooks   # contrôle anti-secrets avant chaque commit (requiert gitleaks)
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
+
+## Feuille de route
+
+1. Détection des personnes, animaux et véhicules, publication MQTT (disponible)
+2. Plaques : véhicules connus, historique des passages, liste sur une période
+3. Interface web et tracé des zones
+4. Affinage du modèle
 
 ## Vie privée
 

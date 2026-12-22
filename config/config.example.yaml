@@ -1,0 +1,43 @@
+# Copier vers config/config.yaml (ignoré par git). ${VARIABLE} est lue dans .env ou l'environnement.
+mqtt:
+  host: ${MQTT_HOST}
+  port: ${MQTT_PORT}
+  username: ${MQTT_USER}
+  password: ${MQTT_PASSWORD}
+  base_topic: yolo-personn
+  discovery:
+    enabled: false          # true : création automatique dans Home Assistant
+    prefix: homeassistant
+
+detector:
+  model: models/yolo26n.pt  # téléchargé au premier lancement
+  device: auto              # auto, mps (Mac), cuda, cpu
+  imgsz: 640
+
+defaults:                   # valeurs de toutes les caméras, remplaçables caméra par caméra
+  fps: 4                    # images analysées par seconde
+  min_hits: 3               # images nécessaires pour confirmer un objet
+  clear_s: 10               # délai sans objet avant de publier OFF
+  rest_after_s: 120         # un véhicule ou un animal immobile depuis ce délai n'est plus « présent »
+  aspect: "16:9"            # ratio réel de la scène (flux secondaires déformés) ; null : inchangé
+  confidence:               # seuil par catégorie ; retirer une catégorie la désactive
+    person: 0.45
+    animal: 0.45
+    vehicle: 0.45
+
+cameras:
+  - id: entree              # utilisé dans les sujets MQTT : a-z, 0-9, _ et -
+    name: Entrée
+    # exemple Dahua : channel = numéro de caméra, subtype=1 = flux secondaire
+    url: rtsp://${NVR_USER}:${NVR_PASSWORD}@${NVR_HOST}:554/cam/realmonitor?channel=1&subtype=1
+
+  - id: jardin
+    name: Jardin
+    url: rtsp://${NVR_USER}:${NVR_PASSWORD}@${NVR_HOST}:554/cam/realmonitor?channel=2&subtype=1
+    confidence:
+      person: 0.5
+      animal: 0.4
+    zones:                  # polygones en fractions de l'image (0 à 1) ; le bas de l'objet doit être dedans
+      include: []
+      exclude:
+        - [[0.0, 0.0], [1.0, 0.0], [1.0, 0.2], [0.0, 0.2]]
