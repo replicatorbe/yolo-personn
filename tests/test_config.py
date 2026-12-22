@@ -69,6 +69,8 @@ def test_missing_variable_is_named(monkeypatch):
         "mqtt: {host: h}\nweb: {host: 0.0.0.0}\ncameras: [{id: a, name: A, url: u}]",
         "mqtt: {host: h}\ncameras: [{id: a, name: A, url: u, plate_area: {box: [0, 0, 1, 1]}}]",
         "mqtt: {host: h}\ncameras: [{id: a, name: A, url: u, plates: true, plate_area: {box: [1, 0, 0, 1]}}]",
+        "mqtt: {host: h}\nalerts: [{id: n, name: N, from: '25:00'}]\ncameras: [{id: a, name: A, url: u}]",
+        "mqtt: {host: h}\nalerts: [{id: n, name: N, cameras: [b]}]\ncameras: [{id: a, name: A, url: u}]",
         "mqtt: [",
     ],
 )
@@ -80,3 +82,12 @@ def test_invalid_configurations(tmp_path, text):
 def test_missing_file(tmp_path):
     with pytest.raises(ConfigError, match="absent"):
         load_config(tmp_path / "nope.yaml")
+
+
+def test_alert_hours_work_with_and_without_quotes(tmp_path):
+    text = "mqtt: {host: h}\nalerts: [{id: n, name: N, from: 23:00, to: '06:30'}]\n"
+    text += "cameras: [{id: a, name: A, url: u}]"
+    path = tmp_path / "c.yaml"
+    path.write_text(text)
+    rule = load_config(path).alerts[0].rule()
+    assert (rule.start, rule.end) == (23 * 60, 6 * 60 + 30)

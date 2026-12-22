@@ -59,7 +59,9 @@ def test_live_image_and_state(site):
     for i in range(4):
         site.camera._step(Frame(IMAGE, i))
     assert client.get("/cameras/cam/image.jpg").content[:2] == b"\xff\xd8"
-    assert client.get("/api/live").json() == {"cam": {"online": True, "present": {"person": "personne"}}}
+    assert client.get("/api/live").json() == {
+        "cam": {"online": True, "spots": [], "present": {"person": "personne"}}
+    }
     assert client.get("/cameras/nope").status_code == 404
 
 

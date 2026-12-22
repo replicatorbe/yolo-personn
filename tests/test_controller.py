@@ -6,10 +6,12 @@ from helpers import FakeTransport, det
 
 from yolo_personn.config import CameraConfig
 from yolo_personn.controllers.camera_controller import CameraController
+from yolo_personn.models.alerts import AlertBook, AlertRule
 from yolo_personn.models.domain import Category
 from yolo_personn.models.plates import Passage, Vehicle
 from yolo_personn.models.repository import Repository
 from yolo_personn.services.motion import MotionDetector
+from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.video import FileSource, Frame, LiveSource
 from yolo_personn.views.mqtt_messages import MqttView
 
@@ -129,6 +131,8 @@ def test_unreachable_stream_reports_offline_without_leaking_the_url(caplog):
 class OnePlate:
     def reset_scene(self): ...
 
+    def photo(self, passage): ...
+
     def update(self, image, tracks, ts):
         return []
 
@@ -173,3 +177,36 @@ def test_turning_camera_is_not_confused_with_a_passing_object():
         image = scene.copy()
         image[200:450, x : x + 250] = scene[50:300, 300:550]
         assert not motion.update(image).scene_changed
+
+
+def test_alert_is_sent_once_and_not_retained():
+    rule = AlertRule("n", "N", frozenset({Category.PERSON}), frozenset(), 0, 0, 300)
+    transport = FakeTransport()
+    controller = CameraController(
+        CameraConfig(id="cam", name="Cam", url="x"),
+        ListSource(still(40)),
+        ScriptedDetector([det()]),
+        transport,
+        MqttView("base"),
+        Repository(":memory:"),
+        alerts=AlertBook([rule]),
+    )
+    controller.run()
+    (message,) = [m for m in transport.messages if m.topic == "base/alert"]
+    assert not message.retain and json.loads(message.payload)["camera"] == "cam"
+
+
+def test_plate_read_in_an_area_is_kept_with_its_photo(tmp_path):
+    class AreaPlate(OnePlate):
+        def photo(self, passage):
+            return BLACK
+
+    repository, store = Repository(":memory:"), PhotoStore(tmp_path)
+    config = CameraConfig(id="cam", name="Cam", url="x")
+    controller = CameraController(
+        config, ListSource(still(4)), ScriptedDetector(), FakeTransport(), MqttView("b"), repository,
+        AreaPlate(), store,
+    )  # fmt: skip
+    controller.run()
+    (visit,) = repository.visits()
+    assert visit.plate and store.path(repository.photo(visit.photo_id)).is_file()

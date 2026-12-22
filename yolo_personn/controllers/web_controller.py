@@ -114,6 +114,7 @@ def create_app(
         return {
             cid: {
                 "online": c.online,
+                "spots": [{"name": s.name, "occupied": s.occupied} for s in c.spots],
                 "present": {str(k): label_fr(e.label) for k, e in dict(c.present).items()},
             }
             for cid, c in cameras.items()
@@ -140,6 +141,7 @@ def create_app(
             "camera_id": params.get("camera") or None,
             "plate": clean(params.get("plaque", "")) or None,
             "unknown": bool(params.get("inconnus")),
+            "category": params.get("categorie") or None,
         }
 
     def paginate(rows: list, params: Mapping[str, str], number: int) -> dict:

@@ -9,6 +9,7 @@ import time
 from yolo_personn.config import CameraConfig, Config, ConfigError
 from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.controllers.web_controller import create_app
+from yolo_personn.models.alerts import AlertBook
 from yolo_personn.models.domain import Category
 from yolo_personn.models.repository import Repository
 from yolo_personn.services.detector import Detector, YoloDetector
@@ -66,6 +67,7 @@ class App:
         self._repository = Repository(config.storage.database)
         self._store = PhotoStore(config.storage.photos)
         self._config = config
+        alerts = AlertBook(a.rule() for a in config.alerts)  # partagé : le délai vaut pour toutes les caméras
         self._controllers = {
             c.id: CameraController(
                 c,
@@ -77,6 +79,7 @@ class App:
                 collectors.get(c.id),
                 self._store,
                 record=not dry_run,
+                alerts=alerts,
             )
             for c in cameras
         }
@@ -100,6 +103,12 @@ class App:
             view.plate_discovery(c.id, c.name, config.mqtt.discovery.enabled and c.enabled and c.plates)
             for c in config.cameras
         ]
+        self._discovery += [
+            view.spot_discovery(c.id, c.name, s.id, s.name, config.mqtt.discovery.enabled and c.enabled)
+            for c in config.cameras
+            for s in c.spots
+        ]
+        self._discovery.append(view.alert_discovery(config.mqtt.discovery.enabled and bool(config.alerts)))
         self._dry_run = dry_run
 
     def run(self, stop: threading.Event) -> None:

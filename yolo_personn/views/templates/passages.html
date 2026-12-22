@@ -8,6 +8,9 @@
   <label>Caméra <select name="camera"><option value="">Toutes</option>
     {% for id, name in cameras.items() %}<option value="{{ id }}"{% if q.get("camera") == id %} selected{% endif %}>{{ name }}</option>{% endfor %}
   </select></label>
+  <label>Type <select name="categorie"><option value="">Tous</option>
+    {% for c in categories %}<option value="{{ c }}"{% if q.get("categorie") == c %} selected{% endif %}>{{ c|fr }}</option>{% endfor %}
+  </select></label>
   <label>Plaque <input name="plaque" value="{{ q.get('plaque', '') }}" placeholder="AB?23" autocomplete="off"></label>
   <label class="check"><input type="checkbox" name="inconnus" value="1"{% if q.get("inconnus") %} checked{% endif %}> Non enregistrés</label>
   <button>Chercher</button>

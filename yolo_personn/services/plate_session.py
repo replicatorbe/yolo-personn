@@ -45,6 +45,9 @@ class PlateCollector:
     def reset_scene(self) -> None:
         """Rien à oublier : le suivi, qui fournit les objets, est déjà réinitialisé."""
 
+    def photo(self, passage: Passage) -> None:
+        """Aucune : la photo du véhicule suivi est choisie par PhotoCollector."""
+
     def update(self, image: np.ndarray, tracks: list[Track], ts: float) -> list[Passage]:
         """`tracks` : objets confirmés et en mouvement sur cette image."""
         passages = []

@@ -6,7 +6,9 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 
+from yolo_personn.models.alerts import Alert
 from yolo_personn.models.domain import Category, PresenceEvent
+from yolo_personn.models.parking import SpotState
 from yolo_personn.models.plates import Passage, Vehicle
 
 SCHEMA = 1
@@ -87,6 +89,80 @@ class MqttView:
         return Message(
             f"{self._base}/{passage.camera_id}/plate", json.dumps(payload, ensure_ascii=False), False
         )
+
+    def spot(self, camera_id: str, camera_name: str, spot: SpotState) -> Message:
+        payload = {
+            "schema": SCHEMA,
+            "camera": camera_id,
+            "camera_name": camera_name,
+            "spot": spot.spot_id,
+            "name": spot.name,
+            "occupied": spot.occupied,
+            "since": _iso(spot.since),
+        }
+        return Message(
+            f"{self._base}/{camera_id}/spot/{spot.spot_id}", json.dumps(payload, ensure_ascii=False), True
+        )
+
+    def spot_discovery(
+        self, camera_id: str, camera_name: str, spot_id: str, name: str, enabled: bool
+    ) -> Message:
+        root = self._base.replace("/", "_")
+        uid = f"{root}_{camera_id}_spot_{spot_id}"
+        topic = f"{self._prefix}/binary_sensor/{uid}/config"
+        if not enabled:
+            return Message(topic, "", True)
+        source = f"{self._base}/{camera_id}/spot/{spot_id}"
+        config = {
+            "name": name,
+            "unique_id": uid,
+            "state_topic": source,
+            "value_template": "{{ 'ON' if value_json.occupied else 'OFF' }}",
+            "json_attributes_topic": source,
+            "device_class": "occupancy",
+            "icon": "mdi:car",
+            "availability": [{"topic": self.status_topic}, {"topic": f"{self._base}/{camera_id}/status"}],
+            "availability_mode": "all",
+            "device": self._device(camera_id, camera_name),
+        }
+        return Message(topic, json.dumps(config, ensure_ascii=False), True)
+
+    def alert(self, alert: Alert, camera_name: str) -> Message:
+        """Jamais conservée : une ancienne alerte ne doit pas se redéclencher à la connexion d'un client."""
+        event = alert.event
+        payload = {
+            "schema": SCHEMA,
+            "rule": alert.rule.id,
+            "name": alert.rule.name,
+            "camera": event.camera_id,
+            "camera_name": camera_name,
+            "category": event.category,
+            "label": event.label,
+            "confidence": round(event.confidence, 2),
+            "event": event.id,
+            "at": _iso(alert.at),
+        }
+        return Message(f"{self._base}/alert", json.dumps(payload, ensure_ascii=False), False)
+
+    def alert_discovery(self, enabled: bool) -> Message:
+        """Capteur Home Assistant dont la valeur est l'heure de la dernière alerte."""
+        root = self._base.replace("/", "_")
+        topic = f"{self._prefix}/sensor/{root}_alert/config"
+        if not enabled:
+            return Message(topic, "", True)
+        source = f"{self._base}/alert"
+        config = {
+            "name": "Dernière alerte",
+            "unique_id": f"{root}_alert",
+            "state_topic": source,
+            "value_template": "{{ value_json.at }}",
+            "json_attributes_topic": source,
+            "device_class": "timestamp",
+            "icon": "mdi:alarm-light",
+            "availability": [{"topic": self.status_topic}],
+            "device": {"identifiers": [root], "name": "yolo-personn", "manufacturer": "yolo-personn"},
+        }
+        return Message(topic, json.dumps(config, ensure_ascii=False), True)
 
     def plate_discovery(self, camera_id: str, camera_name: str, enabled: bool) -> Message:
         """Capteur Home Assistant dont la valeur est la dernière plaque lue."""

@@ -49,6 +49,8 @@ class PlateAreaCollector:
         self._read_until = float("-inf")
         self._last_read = float("-inf")
         self._readings: list[PlateReading] = []
+        self._photo: np.ndarray | None = None
+        self._photos: dict[str, np.ndarray] = {}
 
     def reset_scene(self) -> None:
         """Éclairage ou cadrage changé : le prochain état calme devient la référence, sans passage."""
@@ -59,15 +61,22 @@ class PlateAreaCollector:
     def _stop_reading(self) -> None:
         self._read_until = float("-inf")
         self._readings = []
+        self._photo = None
+
+    def photo(self, passage: Passage) -> np.ndarray | None:
+        """Image de la zone au moment de la lecture, remise une seule fois."""
+        return self._photos.pop(passage.id, None)
 
     def _crop(self, image: np.ndarray) -> np.ndarray:
         height, width = image.shape[:2]
         x1, y1, x2, y2 = self._area.box
         return image[int(y1 * height) : int(y2 * height), int(x1 * width) : int(x2 * width)]
 
+    def _turn(self, crop: np.ndarray) -> np.ndarray:
+        return cv2.rotate(crop, ROTATIONS[self._area.rotate]) if self._area.rotate else crop.copy()
+
     def _straighten(self, crop: np.ndarray) -> np.ndarray:
-        if self._area.rotate:
-            crop = cv2.rotate(crop, ROTATIONS[self._area.rotate])
+        crop = self._turn(crop)
         if self._area.squeeze < 1:
             size = (round(crop.shape[1] * self._area.squeeze), crop.shape[0])
             crop = cv2.resize(crop, size, interpolation=cv2.INTER_AREA)
@@ -100,14 +109,18 @@ class PlateAreaCollector:
         reading = self._reader.read(self._straighten(crop))
         if reading is not None and reading.width >= self._min_width:
             self._readings.append(reading)
+            self._photo = self._turn(crop)
         result = vote(self._readings, self._formats)
         if result is not None and result.complete and result.readings >= SURE_READINGS:
             return self.close()
         return []
 
     def close(self) -> list[Passage]:
-        result = vote(self._readings, self._formats)
+        result, photo = vote(self._readings, self._formats), self._photo
         self._stop_reading()
         if result is None:
             return []
-        return [Passage(self._camera_id, self._moved_at, result.plate, result.confidence, result.readings)]
+        passage = Passage(self._camera_id, self._moved_at, result.plate, result.confidence, result.readings)
+        if photo is not None:
+            self._photos = {passage.id: photo}
+        return [passage]

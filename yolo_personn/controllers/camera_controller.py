@@ -10,13 +10,16 @@ import cv2
 import numpy as np
 
 from yolo_personn.config import CameraConfig
+from yolo_personn.models.alerts import AlertBook
 from yolo_personn.models.domain import Category, Detection, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
+from yolo_personn.models.parking import SpotState
 from yolo_personn.models.plates import Passage
 from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.detector import Detector
 from yolo_personn.services.motion import MotionDetector
 from yolo_personn.services.mqtt import Transport
+from yolo_personn.services.parking import SpotWatcher
 from yolo_personn.services.photo_session import PhotoCollector
 from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_area import PlateAreaCollector
@@ -43,6 +46,7 @@ class CameraController:
         plates: PlateCollector | PlateAreaCollector | None = None,
         store: PhotoStore | None = None,
         record: bool = True,
+        alerts: AlertBook | None = None,
     ):
         """`record` : False pour un essai, rien n'est alors enregistré."""
         self.config = self._config = config
@@ -60,6 +64,8 @@ class CameraController:
         self._last: tuple[np.ndarray, list[Detection]] | None = None
         self.present: dict[Category, PresenceEvent] = {}
         self._motion = MotionDetector()
+        self._spots = [SpotWatcher(s) for s in config.spots]
+        self._alerts = alerts or AlertBook([])
         self._tracker = Tracker(config.min_hits, config.rest_after_s)
         self._presence = PresenceEngine(config.id, config.clear_s)
         self._last_analysis = float("-inf")
@@ -116,6 +122,8 @@ class CameraController:
         self._last = (image, detections)
         tracks = self._tracker.update(detections, frame.ts)
         self._publish(self._presence.update(tracks, frame.ts))
+        self._alert(frame.ts)
+        self._watch_spots(image, frame.ts)
         photos = self._photos.update(image, tracks, frame.ts) if self._photos is not None else []
         if self._plates is not None:
             self._publish_plates(self._plates.update(image, tracks, frame.ts))
@@ -158,11 +166,44 @@ class CameraController:
             vehicle = identify(passage.plate, self._repository.vehicles())
             if self._record:
                 self._repository.add_passage(passage)
+                self._save_plate_photo(passage)
                 if self._photos is not None:
                     self._photos.attach(passage.track_id, passage.id)
             # la plaque elle-même n'est jamais journalisée
             log.info("%s : plaque lue (%s)", self._config.id, "connue" if vehicle else "inconnue")
             self._transport.send(self._view.plate(passage, self._config.name, vehicle))
+
+    def _save_plate_photo(self, passage: Passage) -> None:
+        image = self._plates.photo(passage)
+        if image is None:
+            return
+        at = passage.seen_at
+        sighting = Sighting(
+            self._config.id, Category.VEHICLE, "car", passage.confidence, at, at, passage_id=passage.id
+        )
+        self._save_photos([(sighting, image)])
+
+    def _watch_spots(self, image: np.ndarray, ts: float) -> None:
+        for watcher in self._spots:
+            state = watcher.update(image, ts)
+            if state is not None:
+                log.info(
+                    "%s : place %s %s (grain %.3f)",
+                    self._config.id,
+                    state.spot_id,
+                    "occupée" if state.occupied else "vide",
+                    watcher.grain,
+                )
+                self._transport.send(self._view.spot(self._config.id, self._config.name, state))
+
+    def _alert(self, ts: float) -> None:
+        for alert in self._alerts.check(list(self.present.values()), ts):
+            log.info("%s : alerte %s", self._config.id, alert.rule.id)
+            self._transport.send(self._view.alert(alert, self._config.name))
+
+    @property
+    def spots(self) -> list[SpotState]:
+        return [w.state for w in self._spots if w.state is not None]
 
     def _save_photos(self, photos: list[tuple[Sighting, np.ndarray]]) -> None:
         if not self._record:

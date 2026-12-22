@@ -81,3 +81,12 @@ def test_image_is_straightened_before_reading():
     film.show(EMPTY, 5)
     film.show(PARKED, 10)
     assert reader.shapes[0] == (100, 120, 3)
+
+
+def test_photo_of_the_area_is_upright_and_given_once():
+    film = Film(make(CarReader(), rotate=90, squeeze=0.6))
+    film.show(EMPTY, 5)
+    film.show(PARKED, 10)
+    (passage,) = film.passages
+    assert film.collector.photo(passage).shape == (100, 200, 3)
+    assert film.collector.photo(passage) is None

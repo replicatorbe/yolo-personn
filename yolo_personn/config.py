@@ -20,6 +20,7 @@ from pydantic import (
     model_validator,
 )
 
+from yolo_personn.models.alerts import AlertRule
 from yolo_personn.models.domain import Category
 
 VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -123,6 +124,51 @@ class CameraSettings(Model):
         return int(w) / int(h)
 
 
+def _check_box(box: tuple[float, float, float, float]) -> None:
+    x1, y1, x2, y2 = box
+    if x2 - x1 < 0.02 or y2 - y1 < 0.02:
+        raise ValueError("box : attendu [gauche, haut, droite, bas]")
+
+
+class SpotConfig(Model):
+    """Place de parking : zone posée sur le toit ou le capot de la voiture garée."""
+
+    id: str = Field(pattern=r"^[a-z0-9_-]+$")
+    name: str
+    box: tuple[Fraction, Fraction, Fraction, Fraction]  # gauche, haut, droite, bas
+    threshold: float = Field(0.05, gt=0)  # grain au-dessus duquel la place est vide
+    infrared_threshold: float | None = Field(None, gt=0)  # idem quand la caméra passe en noir et blanc
+
+    @model_validator(mode="after")
+    def _ordered(self) -> SpotConfig:
+        _check_box(self.box)
+        return self
+
+
+class AlertConfig(Model):
+    id: str = Field(pattern=r"^[a-z0-9_-]+$")
+    name: str
+    categories: list[Category] = Field([Category.PERSON], min_length=1)
+    cameras: list[str] = []  # vide : toutes
+    start: str = Field("00:00", alias="from", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end: str = Field(
+        "00:00", alias="to", pattern=r"^([01]\d|2[0-3]):[0-5]\d$"
+    )  # égal à from : toute la journée
+    repeat_s: float = Field(300, ge=0)
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def _yaml_time(cls, value: Any) -> Any:
+        # sans guillemets, YAML lit 23:00 comme le nombre 1380
+        return f"{value // 60:02d}:{value % 60:02d}" if type(value) is int else value
+
+    def rule(self) -> AlertRule:
+        start, end = (int(t[:2]) * 60 + int(t[3:]) for t in (self.start, self.end))
+        return AlertRule(
+            self.id, self.name, frozenset(self.categories), frozenset(self.cameras), start, end, self.repeat_s
+        )
+
+
 class PlateAreaConfig(Model):
     """Zone fixe où lire une plaque, redressée avant lecture."""
 
@@ -132,9 +178,7 @@ class PlateAreaConfig(Model):
 
     @model_validator(mode="after")
     def _ordered(self) -> PlateAreaConfig:
-        x1, y1, x2, y2 = self.box
-        if x2 - x1 < 0.02 or y2 - y1 < 0.02:
-            raise ValueError("box : attendu [gauche, haut, droite, bas]")
+        _check_box(self.box)
         return self
 
 
@@ -145,6 +189,7 @@ class CameraConfig(CameraSettings):
     enabled: bool = True
     plates: bool = False
     plate_area: PlateAreaConfig | None = None
+    spots: list[SpotConfig] = []
     zones: ZonesConfig = ZonesConfig()
 
 
@@ -155,6 +200,7 @@ class Config(Model):
     storage: StorageConfig = StorageConfig()
     web: WebConfig = WebConfig()
     defaults: CameraSettings = CameraSettings()
+    alerts: list[AlertConfig] = []
     cameras: list[CameraConfig] = Field(min_length=1)
 
     @model_validator(mode="before")
@@ -171,6 +217,12 @@ class Config(Model):
         ids = [c.id for c in self.cameras]
         if len(ids) != len(set(ids)):
             raise ValueError("deux caméras ont le même identifiant")
+        if any(len({s.id for s in c.spots}) != len(c.spots) for c in self.cameras):
+            raise ValueError("deux places d'une caméra ont le même identifiant")
+        if len({a.id for a in self.alerts}) != len(self.alerts):
+            raise ValueError("deux alertes ont le même identifiant")
+        if any(set(a.cameras) - set(ids) for a in self.alerts):
+            raise ValueError("une alerte cite une caméra inconnue")
         if not any(c.enabled for c in self.cameras):
             raise ValueError("aucune caméra activée")
         if any(c.plate_area and not c.plates for c in self.cameras):

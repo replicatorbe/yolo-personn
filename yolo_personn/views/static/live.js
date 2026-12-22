@@ -15,11 +15,12 @@ async function refresh() {
     return;
   }
   for (const card of cards) {
-    const { online, present } = states[card.dataset.camera];
+    const { online, present, spots } = states[card.dataset.camera];
     const seen = Object.values(present);
+    const parked = spots.map((s) => `${s.name} : ${s.occupied ? "sur place" : "pas là"}`);
     card.classList.toggle("offline", !online);
     card.classList.toggle("active", seen.length > 0);
-    card.querySelector(".state").textContent = !online ? "hors ligne" : seen.join(", ") || "rien";
+    card.querySelector(".state").textContent = !online ? "hors ligne" : [...seen, ...parked].join(", ") || "rien";
     if (online) card.querySelector("img").src = `/cameras/${card.dataset.camera}/image.jpg?t=${Date.now()}`;
   }
 }
