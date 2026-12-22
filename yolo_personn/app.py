@@ -8,6 +8,7 @@ import time
 
 from yolo_personn.config import CameraConfig, Config, ConfigError
 from yolo_personn.controllers.camera_controller import CameraController
+from yolo_personn.controllers.web_controller import create_app
 from yolo_personn.models.domain import Category
 from yolo_personn.models.repository import Repository
 from yolo_personn.services.detector import Detector, YoloDetector
@@ -15,6 +16,7 @@ from yolo_personn.services.mqtt import ConsoleTransport, MqttTransport, Transpor
 from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.video import LiveSource
+from yolo_personn.services.web_server import WebServer
 from yolo_personn.views.mqtt_messages import MqttView
 
 log = logging.getLogger(__name__)
@@ -70,6 +72,12 @@ class App:
             )
             for c in cameras
         }
+        web = config.web
+        self._web = (
+            WebServer(create_app(web, self._controllers, self._repository, self._store), web.host, web.port)
+            if web.enabled
+            else None
+        )
         self._discovery = [
             view.discovery(
                 c.id,
@@ -94,10 +102,14 @@ class App:
         self._transport.start()
         for controller in self._controllers.values():
             controller.start()
+        if self._web is not None:
+            self._web.start()
         log.info("%d caméra(s) surveillée(s)", len(self._controllers))
         try:
             self._report_until(stop)
         finally:
+            if self._web is not None:
+                self._web.stop()
             for controller in self._controllers.values():
                 controller.stop()
             self._transport.stop()

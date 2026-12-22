@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Présences{% endblock %}
+{% block main %}
+<h1>Présences</h1>
+<form class="filters" method="get">
+  <label>Caméra <select name="camera"><option value="">Toutes</option>
+    {% for id, name in cameras.items() %}<option value="{{ id }}"{% if q.get("camera") == id %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select></label>
+  <label>Type <select name="categorie"><option value="">Tous</option>
+    {% for c in categories %}<option value="{{ c }}"{% if q.get("categorie") == c %} selected{% endif %}>{{ c|fr }}</option>{% endfor %}
+  </select></label>
+  <button>Filtrer</button>
+</form>
+{% if rows %}
+<div class="scroll"><table>
+  <thead><tr><th>Début</th><th>Caméra</th><th>Type</th><th>Durée</th><th>Confiance</th></tr></thead>
+  <tbody>
+    {% for e in rows %}
+    <tr><td><time>{{ e.started_at|moment }}</time></td><td>{{ cameras.get(e.camera_id, e.camera_id) }}</td>
+      <td>{{ e.label|fr }}</td><td>{{ (e.ended_at - e.started_at)|duration }}</td><td>{{ (e.confidence * 100)|round|int }} %</td></tr>
+    {% endfor %}
+  </tbody>
+</table></div>
+{% include "_pager.html" %}
+{% else %}
+<p class="muted">Aucune présence ne correspond.</p>
+{% endif %}
+{% endblock %}

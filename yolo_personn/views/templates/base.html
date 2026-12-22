@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · yolo-personn</title>
+  <link rel="icon" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <nav aria-label="Pages">
+      {% for key, url, name in [("live", "/", "Direct"), ("passages", "/passages", "Passages"),
+                                ("events", "/evenements", "Présences"), ("vehicles", "/vehicules", "Véhicules")] %}
+      <a href="{{ url }}"{% if tab == key %} aria-current="page"{% endif %}>{{ name }}</a>
+      {% endfor %}
+    </nav>
+  </header>
+  <main>{% block main %}{% endblock %}</main>
+</body>
+</html>

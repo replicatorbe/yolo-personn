@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ cameras[camera_id] }}{% endblock %}
+{% block main %}
+<h1>{{ cameras[camera_id] }}</h1>
+<p>Touchez l'image pour poser les points d'une zone. Un objet compte si le bas de son cadre est dans une zone surveillée
+  et hors des zones exclues. Sans zone surveillée, toute l'image compte.</p>
+<div class="tools">
+  <label class="check"><input type="radio" name="kind" value="exclude" checked> Exclure</label>
+  <label class="check"><input type="radio" name="kind" value="include"> Surveiller</label>
+  <button type="button" id="close" disabled>Fermer la zone</button>
+  <button type="button" id="undo" class="quiet" disabled>Annuler le dernier point</button>
+  <button type="button" id="clear" class="quiet">Tout effacer</button>
+  <button type="button" id="save" disabled>Enregistrer</button>
+  <span id="message" role="status"></span>
+</div>
+<div class="editor" data-camera="{{ camera_id }}">
+  <img src="/cameras/{{ camera_id }}/image.jpg" alt="Image de {{ cameras[camera_id] }}">
+  <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"></svg>
+</div>
+<p class="muted">Pour retirer une seule zone, touchez-la quand aucun tracé n'est en cours.</p>
+<script type="application/json" id="zones">{{ zones|tojson }}</script>
+<script src="/static/zones.js" defer></script>
+{% endblock %}

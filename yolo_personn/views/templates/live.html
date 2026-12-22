@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Direct{% endblock %}
+{% block main %}
+<h1>Direct</h1>
+<p id="lost" class="notice" hidden>L'application ne répond plus. Les images ci-dessous ne sont plus à jour.</p>
+<div class="wall">
+  {% for id, name in cameras.items() %}
+  <a class="camera" href="/cameras/{{ id }}" data-camera="{{ id }}">
+    <img alt="" width="960" height="540">
+    <span class="caption"><strong>{{ name }}</strong> <span class="state">connexion…</span></span>
+  </a>
+  {% endfor %}
+</div>
+<h2>Dernières présences terminées</h2>
+{% if events %}
+<ul class="log">
+  {% for e in events %}
+  <li><time>{{ e.started_at|moment }}</time> <span>{{ cameras.get(e.camera_id, e.camera_id) }}</span>
+    <span>{{ e.label|fr }}</span> <span class="muted">{{ (e.ended_at - e.started_at)|duration }}</span></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted">Rien pour l'instant.</p>
+{% endif %}
+<script src="/static/live.js" defer></script>
+{% endblock %}

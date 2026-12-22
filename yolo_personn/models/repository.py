@@ -68,6 +68,10 @@ def identify(plate: str, vehicles: list[Vehicle]) -> Vehicle | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def _plate_contains(plate: str | None, query: str) -> bool:
+    return plate is not None and contains(plate, query)
+
+
 class Repository:
     def __init__(self, path: str | Path):
         if str(path) != ":memory:":
@@ -78,7 +82,7 @@ class Repository:
             path.chmod(0o600)
         self._lock = threading.Lock()  # une connexion partagée par les threads
         self._db = sqlite3.connect(path, check_same_thread=False, timeout=10)
-        self._db.create_function("plate_contains", 2, contains, deterministic=True)
+        self._db.create_function("plate_contains", 2, _plate_contains, deterministic=True)
         with self._lock, self._db:
             self._db.executescript(SCHEMA)
 
@@ -151,7 +155,7 @@ class Repository:
             ("at >= ?", since),
             ("at < ?", until),
             ("camera_id = ?", camera_id),
-            ("plate IS NOT NULL AND plate_contains(plate, ?)", plate),
+            ("plate_contains(plate, ?)", plate),
         ):
             if value is not None:
                 sql += f" AND {clause}"

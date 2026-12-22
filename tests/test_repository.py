@@ -54,6 +54,7 @@ def test_photo_and_plate_of_one_visit_make_one_line():
     first, second = repo.visits()
     assert (first.at, first.label, first.photo_id, first.vehicle) == (100, "car", linked.id, MUM)
     assert (second.plate, second.vehicle) == (None, None)
+    assert [v.at for v in repo.visits(plate="ABC")] == [100]  # la photo sans plaque ne gêne pas la recherche
     assert repo.photo(linked.id) == "d/x.jpg" and repo.photo("nope") is None
     assert repo.expired_photos(150) == ["d/x.jpg"]
     repo.purge_history(150)

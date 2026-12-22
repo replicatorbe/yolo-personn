@@ -1,0 +1,6 @@
+{% if previous or next %}
+<nav class="pager" aria-label="Pagination">
+  {% if previous %}<a href="?{{ previous }}">Plus récents</a>{% endif %}
+  {% if next %}<a href="?{{ next }}">Plus anciens</a>{% endif %}
+</nav>
+{% endif %}

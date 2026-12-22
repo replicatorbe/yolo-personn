@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Véhicules{% endblock %}
+{% block main %}
+<h1>Véhicules connus</h1>
+{% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
+<form class="filters" method="post" action="/vehicules">
+  <label>Plaque <input name="plaque" value="{{ form.plate or '' }}" required autocomplete="off"></label>
+  <label>Nom <input name="nom" value="{{ form.name or '' }}" required maxlength="60"></label>
+  <label>Groupe <input name="groupe" value="{{ form.group or '' }}" list="groups" maxlength="40"></label>
+  <datalist id="groups">{% for g in groups %}<option value="{{ g }}">{% endfor %}</datalist>
+  <button>Enregistrer</button>
+</form>
+{% if rows %}
+<div class="scroll"><table>
+  <thead><tr><th>Plaque</th><th>Nom</th><th>Groupe</th><th></th></tr></thead>
+  <tbody>
+    {% for v in rows %}
+    <tr><td><a class="plate" href="/passages?plaque={{ v.plate }}">{{ v.plate }}</a></td><td>{{ v.name }}</td><td>{{ v.group }}</td>
+      <td><form method="post" action="/vehicules/retirer"><input type="hidden" name="plaque" value="{{ v.plate }}">
+        <button class="quiet" aria-label="Retirer {{ v.name }}">Retirer</button></form></td></tr>
+    {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<p class="muted">Aucun véhicule enregistré. Ses anciens passages porteront aussi son nom.</p>
+{% endif %}
+{% endblock %}
