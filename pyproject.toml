@@ -26,6 +26,12 @@ override-dependencies = ["opencv-python ; sys_platform == 'never'"]
 [project.scripts]
 yolo-personn = "yolo_personn.__main__:main"
 
+[project.optional-dependencies]
+plates = [
+    "fast-alpr>=0.4",
+    "onnxruntime>=1.20",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
