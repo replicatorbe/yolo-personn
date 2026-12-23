@@ -34,6 +34,8 @@ def _difference(a: np.ndarray, b: np.ndarray) -> float:
 
 
 class PlateAreaCollector:
+    parked_tracks: frozenset[int] = frozenset()  # une zone fixe ne suit aucun véhicule
+
     def __init__(
         self, camera_id: str, reader: PlateReader, min_width: float, formats: list[str], area: PlateAreaConfig
     ):

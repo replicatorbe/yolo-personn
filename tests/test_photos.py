@@ -76,3 +76,33 @@ def test_controller_saves_one_photo_and_one_event(tmp_path):
     (visit,) = repository.visits()
     assert visit.label == "vehicle" and store.path(repository.photo(visit.photo_id)).stat().st_size > 0
     assert len(repository.events()) == 1
+
+
+def test_no_person_photo_when_it_turns_out_to_be_an_animal():
+    collector, person = PhotoCollector("cam", [Category.PERSON]), Track(Category.PERSON, 0)
+    for i in range(4):
+        collector.update(IMAGE, see(person, i * 0.25, w=200, h=100), i * 0.25)
+    animal = Track(Category.ANIMAL, 1)
+    for i in range(4):
+        ts = 1.5 + i * 0.25
+        collector.update(IMAGE, [], ts, animals=see(animal, ts, x=100, w=200, h=100))
+    assert collector.close() == []
+
+
+def test_parked_car_has_no_photo_unless_it_leaves():
+    collector, track = PhotoCollector("cam", [CAR]), Track(CAR, 0)
+    collector.update(IMAGE, see(track, 0), 0)
+    collector.hide(track.id)
+    collector.attach(track.id, "plate-id")
+    assert len(collector.close()) == 1
+    collector.update(IMAGE, see(track, 1), 1)
+    collector.hide(track.id)
+    assert collector.close() == []
+
+
+def test_flat_shape_at_the_bottom_is_not_a_person_photo_unless_more_is_seen():
+    for heights, photos in (([60, 70, 75], 0), ([60, 70, 300], 1), ([140, 145, 150], 1)):
+        collector, track = PhotoCollector("cam", [Category.PERSON]), Track(Category.PERSON, 0)
+        for i, h in enumerate(heights):
+            collector.update(IMAGE, see(track, i * 0.25, y=400 - h, w=200, h=h), i * 0.25)
+        assert len(collector.close()) == photos

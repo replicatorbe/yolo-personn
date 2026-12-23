@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from yolo_personn.models.plates import clean, compatible
+
 
 @dataclass(frozen=True, slots=True)
 class SpotState:
@@ -23,3 +25,17 @@ class SpotChange:
     name: str
     occupied: bool
     at: float
+
+
+class ParkedPlates:
+    """Plaques des voitures garées, partagées entre les caméras."""
+
+    def __init__(self) -> None:
+        self._plates: frozenset[str] = frozenset()
+
+    def set(self, plate: str, parked: bool) -> None:
+        if plate := clean(plate):
+            self._plates = self._plates | {plate} if parked else self._plates - {plate}
+
+    def __contains__(self, plate: str) -> bool:
+        return any(compatible(plate, p) for p in self._plates)

@@ -18,6 +18,13 @@ MOVE_SCALE = 1.4  # un objet qui s'approche de face grandit sans changer de plac
 PENDING_TTL = 1.5
 MOVING_TTL = 5.0
 STILL_TTL = 300.0  # un objet garé, détecté par intermittence, garde son ancrage
+# Un objet pris pour une personne garde un cadre identique ; une vraie personne, même debout, le fait varier.
+FROZEN_IOU = 0.85
+SURE = 0.6  # reconnue aussi nettement, une personne compte même figée
+FROZEN_S = 10.0
+DECOY_TTL = 86400.0
+# Un animal coupé par le bord de l'image est parfois lu « personne ».
+ANIMAL_MEMORY_S = 5.0
 
 
 _ids = count(1)
@@ -32,7 +39,7 @@ def _scale(a: Box, b: Box) -> float:
     return large / small if small > 0 else float("inf")
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False)
 class Track:
     category: Category
     last_ts: float
@@ -44,6 +51,10 @@ class Track:
     boxes: deque[Box] = field(default_factory=lambda: deque(maxlen=3))
     labels: Counter[str] = field(default_factory=Counter)
     id: int = field(default_factory=lambda: next(_ids))
+    first: Box | None = None
+    first_ts: float = 0.0
+    frozen: bool = True  # cadre inchangé depuis le début et jamais reconnu nettement
+    seen_as_itself: float = 0.0  # dernière lecture dans sa propre catégorie
 
     @property
     def box(self) -> Box:
@@ -56,9 +67,16 @@ class Track:
     def add(self, detection: Detection, ts: float, rest_after_s: float) -> None:
         self.hits += 1
         self.last_ts = ts
+        if self.first is None:
+            self.first, self.first_ts = detection.box, ts
+        if detection.confidence >= SURE or self.first.iou(detection.box) < FROZEN_IOU:
+            self.frozen = False
+        if detection.category is self.category:
+            self.seen_as_itself = ts
         self.confidence = detection.confidence
         self.boxes.append(detection.box)
-        self.labels[detection.label] += 1
+        if detection.category is self.category:
+            self.labels[detection.label] += 1
         if self.hits < 3:
             return
         current = _median_box(list(self.boxes))
@@ -90,6 +108,7 @@ class Tracker:
         self._min_hits = min_hits
         self._rest_after_s = rest_after_s
         self._tracks: list[Track] = []
+        self._decoys: list[tuple[Box, float]] = []  # objets fixes pris pour une personne
 
     def _confirmed(self, track: Track) -> bool:
         return track.hits >= self._min_hits
@@ -99,9 +118,18 @@ class Tracker:
         """Un objet attend sa confirmation : l'image suivante doit être analysée."""
         return any(not self._confirmed(t) for t in self._tracks)
 
+    def animals(self, ts: float) -> list[Track]:
+        """Animaux vus sur cette image, même couchés."""
+        return [
+            t
+            for t in self._tracks
+            if t.category is Category.ANIMAL and self._confirmed(t) and t.last_ts == ts
+        ]
+
     def reset_scene(self) -> None:
         """La caméra a tourné ou l'éclairage a basculé : les ancrages ne valent plus rien."""
         self._tracks = [t for t in self._tracks if t.category is Category.PERSON]
+        self._decoys = []
 
     def _score(self, track: Track, detection: Detection) -> float:
         """Plus de 1 : recouvrement ; entre 0 et 1 : proximité ; 0 : objets différents."""
@@ -124,9 +152,48 @@ class Tracker:
             ttl = STILL_TTL
         return ts - track.last_ts > ttl
 
+    def _forget_expired(self, ts: float) -> None:
+        expired = [t for t in self._tracks if self._expired(t, ts)]
+        self._tracks = [t for t in self._tracks if t not in expired]
+        self._decoys = [(box, at) for box, at in self._decoys if ts - at < DECOY_TTL]
+        for track in expired:
+            if track.category is Category.PERSON and track.frozen and self._confirmed(track):
+                self._decoys = [d for d in self._decoys if d[0].iou(track.box) < FROZEN_IOU]
+                self._decoys.append((track.box, ts))
+
+    def _counts(self, track: Track, ts: float) -> bool:
+        if not self._confirmed(track):
+            return False
+        if track.category is not Category.PERSON:
+            return track.moved
+        if not track.frozen:
+            return True
+        known = any(box.iou(track.box) >= FROZEN_IOU for box, _ in self._decoys)
+        return not known and ts - track.first_ts >= FROZEN_S
+
+    def _misread_animal(self, detection: Detection, ts: float) -> Track | None:
+        """Animal en mouvement dont cette « personne » prolonge le trajet."""
+        if detection.category is not Category.PERSON:
+            return None
+        people = [t for t in self._tracks if t.category is Category.PERSON and self._confirmed(t)]
+        if any(t.box.iou(detection.box) >= MIN_IOU for t in people):
+            return None
+        for track in self._tracks:
+            if (
+                track.category is Category.ANIMAL
+                and self._confirmed(track)
+                and track.moved
+                # au-delà, une vraie personne arrivée au même endroit doit être signalée
+                and ts - track.seen_as_itself <= ANIMAL_MEMORY_S
+                and track.box.iou(detection.box) >= MIN_IOU
+                and _scale(track.box, detection.box) <= SCALE
+            ):
+                return track
+        return None
+
     def update(self, detections: list[Detection], ts: float) -> list[Track]:
         """Rend les objets vus sur cette image qui comptent comme une présence."""
-        self._tracks = [t for t in self._tracks if not self._expired(t, ts)]
+        self._forget_expired(ts)
         pairs = sorted(
             (
                 (score, i, j)
@@ -148,8 +215,14 @@ class Tracker:
             seen.append(self._tracks[i])
         for j, detection in enumerate(detections):
             if j not in used_detections:
+                animal = self._misread_animal(detection, ts)
+                if animal is not None:
+                    if animal not in seen:
+                        animal.add(detection, ts, self._rest_after_s)
+                        seen.append(animal)
+                    continue
                 track = Track(detection.category, ts)
                 track.add(detection, ts, self._rest_after_s)
                 self._tracks.append(track)
                 seen.append(track)
-        return [t for t in seen if self._confirmed(t) and (t.moved or t.category is Category.PERSON)]
+        return [t for t in seen if self._counts(t, ts)]

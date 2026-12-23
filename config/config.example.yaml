@@ -90,4 +90,5 @@ cameras:
         name: Voiture de Maman
         box: [0.0, 0.4, 0.08, 0.6]   # petite zone sur le capot ou le toit de la voiture garée
         threshold: 0.05     # grain au-dessus duquel la place est vide
+        # plate: 1ABC234    # sa voiture habituelle : garée, elle n'est plus comptée comme un passage
         # infrared_threshold: 0.035  # si la caméra passe en noir et blanc la nuit

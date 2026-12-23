@@ -72,3 +72,48 @@ def test_parked_neighbours_detected_in_turn_from_the_start_do_not_count():
     a, b = det(CAR, x=100, w=100, h=60), det(CAR, x=210, w=100, h=60)
     for first in ([a], [b], [b]), ([a], [b], [a]), ([a], [a], [b]):
         assert not any(feed(Tracker(), list(first) + [[a, b]] * 20))
+
+
+def frozen(i, conf=0.5):
+    return [det(x=100 + i % 3, conf=conf)]
+
+
+def test_object_taken_for_a_person_does_not_count():
+    tracker = Tracker()
+    assert not any(feed(tracker, [frozen(i) for i in range(12)]))
+    assert not any(feed(tracker, [frozen(i) for i in range(200)], start=60))  # endroit retenu
+    walking = [[det(x=100 + 12 * i, conf=0.5)] for i in range(8)]
+    assert any(feed(tracker, walking, start=200))
+
+
+def test_still_unsure_person_counts_after_a_while_and_sure_one_at_once():
+    assert feed(Tracker(), [frozen(i) for i in range(60)])[-1]
+    assert feed(Tracker(), [frozen(i, conf=0.8) for i in range(3)])[-1]
+
+
+def dog(i, category=Category.ANIMAL):
+    return det(
+        category, x=100 + 20 * i, w=120, h=90, label="dog" if category is Category.ANIMAL else "person"
+    )
+
+
+def test_dog_read_as_a_person_stays_a_dog():
+    tracker = Tracker()
+    feed(tracker, [[dog(i)] for i in range(8)])
+    for i in range(8, 14):
+        (track,) = tracker.update([dog(i, Category.PERSON)], i * 0.25)
+        assert (track.category, track.label) == (Category.ANIMAL, "dog")
+
+
+def test_person_where_the_dog_was_is_reported_within_seconds():
+    tracker = Tracker()
+    feed(tracker, [[dog(i)] for i in range(8)])
+    seen = [tracker.update([dog(8 + i % 2, Category.PERSON)], 2 + i * 0.25) for i in range(40)]
+    assert any(t.category is Category.PERSON for tracks in seen[:30] for t in tracks)
+
+
+def test_person_walking_the_dog_is_seen_at_once():
+    tracker = Tracker()
+    frames = [[dog(i), det(x=60 + 20 * i, y=20, w=80, h=200)] for i in range(4)]
+    seen = [tracker.update(f, i * 0.25) for i, f in enumerate(frames)]
+    assert {t.category for t in seen[-1]} == {Category.PERSON, Category.ANIMAL}

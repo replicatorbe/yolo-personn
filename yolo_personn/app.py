@@ -11,6 +11,7 @@ from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.controllers.web_controller import create_app
 from yolo_personn.models.alerts import AlertBook
 from yolo_personn.models.domain import Category
+from yolo_personn.models.parking import ParkedPlates
 from yolo_personn.models.repository import Repository
 from yolo_personn.services.detector import Detector, YoloDetector
 from yolo_personn.services.mqtt import ConsoleTransport, MqttTransport, Transport
@@ -30,7 +31,7 @@ def make_view(config: Config) -> MqttView:
 
 
 def make_collectors(
-    config: Config, cameras: list[CameraConfig]
+    config: Config, cameras: list[CameraConfig], parked: ParkedPlates | None = None
 ) -> dict[str, PlateCollector | PlateAreaCollector]:
     """Un collecteur par caméra « plates » ; le lecteur, lourd, n'est chargé que s'il sert."""
     cameras = [c for c in cameras if c.plates]
@@ -46,7 +47,7 @@ def make_collectors(
     return {
         c.id: PlateAreaCollector(c.id, reader, p.min_width, p.formats, c.plate_area)
         if c.plate_area
-        else PlateCollector(c.id, reader, p.min_width, p.formats)
+        else PlateCollector(c.id, reader, p.min_width, p.formats, parked)
         for c in cameras
     }
 
@@ -63,7 +64,7 @@ class App:
             config.detector.model, config.detector.device, config.detector.imgsz
         )
         cameras = [c for c in config.cameras if c.enabled]
-        collectors = make_collectors(config, cameras)
+        collectors = make_collectors(config, cameras, parked := ParkedPlates())
         self._repository = Repository(config.storage.database)
         self._store = PhotoStore(config.storage.photos)
         self._config = config
@@ -80,6 +81,7 @@ class App:
                 self._store,
                 record=not dry_run,
                 alerts=alerts,
+                parked=parked,
             )
             for c in cameras
         }

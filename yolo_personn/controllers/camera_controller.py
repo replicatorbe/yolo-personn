@@ -13,7 +13,7 @@ from yolo_personn.config import CameraConfig
 from yolo_personn.models.alerts import AlertBook
 from yolo_personn.models.domain import Category, Detection, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
-from yolo_personn.models.parking import SpotChange, SpotState
+from yolo_personn.models.parking import ParkedPlates, SpotChange, SpotState
 from yolo_personn.models.plates import Passage
 from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.detector import Detector
@@ -47,6 +47,7 @@ class CameraController:
         store: PhotoStore | None = None,
         record: bool = True,
         alerts: AlertBook | None = None,
+        parked: ParkedPlates | None = None,
     ):
         """`record` : False pour un essai, rien n'est alors enregistré."""
         self.config = self._config = config
@@ -65,6 +66,8 @@ class CameraController:
         self.present: dict[Category, PresenceEvent] = {}
         self._motion = MotionDetector()
         self._spots = [SpotWatcher(s) for s in config.spots]
+        self._spot_plates = {s.id: s.plate for s in config.spots}
+        self._parked = parked or ParkedPlates()
         self._alerts = alerts or AlertBook([])
         self._tracker = Tracker(config.min_hits, config.rest_after_s)
         self._presence = PresenceEngine(config.id, config.clear_s)
@@ -124,9 +127,14 @@ class CameraController:
         self._publish(self._presence.update(tracks, frame.ts))
         self._alert(frame.ts)
         self._watch_spots(image, frame.ts)
-        photos = self._photos.update(image, tracks, frame.ts) if self._photos is not None else []
+        photos = []
+        if self._photos is not None:
+            photos = self._photos.update(image, tracks, frame.ts, self._tracker.animals(frame.ts))
         if self._plates is not None:
             self._publish_plates(self._plates.update(image, tracks, frame.ts))
+            if self._photos is not None:
+                for track_id in self._plates.parked_tracks:
+                    self._photos.hide(track_id)
         self._save_photos(photos)
 
     @property
@@ -187,6 +195,7 @@ class CameraController:
         for watcher in self._spots:
             state = watcher.update(image, ts)
             if state is not None:
+                self._parked.set(self._spot_plates[state.spot_id], state.occupied)
                 log.info(
                     "%s : place %s %s (grain %.3f)",
                     self._config.id,

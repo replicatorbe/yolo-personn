@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from yolo_personn.models.domain import Box, Category
+from yolo_personn.models.parking import ParkedPlates
 from yolo_personn.models.plates import Passage, PlateReading, compatible, vote
 from yolo_personn.services.plate_reader import PlateReader
 from yolo_personn.services.tracker import Track
@@ -42,23 +43,44 @@ def _spread(values: list[float]) -> float:
     return max(values) - min(values)
 
 
+def _still(places: list[tuple[Box, Box]]) -> bool:
+    """Vrai si la plaque est restée au même endroit de l'image."""
+    if not places:
+        return False
+    plates = [p for _, p in places]
+    # une plaque qui se découvre peu à peu change de taille, mais garde un bord en place
+    travel = max(
+        min(_spread([getattr(p, side) for p in plates]) for side in sides)
+        for sides in (("x1", "x2"), ("y1", "y2"))
+    )
+    return travel < PLATE_STILL * max(p.x2 - p.x1 for p in plates)
+
+
 def _foreign(places: list[tuple[Box, Box]]) -> bool:
     """Vrai si la plaque ne bouge pas alors que le cadre du véhicule bouge."""
-    if len(places) < 2:
+    if len(places) < 2 or not _still(places):
         return False
     vehicles, plates = zip(*places, strict=True)
     width = max(p.x2 - p.x1 for p in plates)
-    plate = max(_spread([p.center[0] for p in plates]), _spread([p.center[1] for p in plates]))
     vehicle = max(_spread([getattr(v, side) for v in vehicles]) for side in ("x1", "y1", "x2", "y2"))
-    return plate < PLATE_STILL * width and vehicle > VEHICLE_MOVED * width
+    return vehicle > VEHICLE_MOVED * width
 
 
 class PlateCollector:
-    def __init__(self, camera_id: str, reader: PlateReader, min_width: float, formats: list[str]):
+    def __init__(
+        self,
+        camera_id: str,
+        reader: PlateReader,
+        min_width: float,
+        formats: list[str],
+        parked: ParkedPlates | None = None,
+    ):
         self._camera_id = camera_id
         self._reader = reader
         self._min_width = min_width
         self._formats = formats
+        self._parked = parked or ParkedPlates()
+        self.parked_tracks: set[int] = set()  # voitures garées reconnues à la dernière image
         self._sessions: dict[int, _Session] = {}
         self._recent: list[Passage] = []
 
@@ -71,6 +93,7 @@ class PlateCollector:
     def update(self, image: np.ndarray, tracks: list[Track], ts: float) -> list[Passage]:
         """`tracks` : objets confirmés et en mouvement sur cette image."""
         passages = []
+        self.parked_tracks = set()
         for track in tracks:
             if track.category is not Category.VEHICLE:
                 continue
@@ -108,6 +131,11 @@ class PlateCollector:
             return []
         result = vote(session.readings, self._formats)
         if result is None or not (final or (result.complete and result.readings >= SURE_READINGS)):
+            return []
+        if _still(session.places) and result.plate in self._parked:
+            # déjà garée : on continue à lire, elle peut partir
+            session.readings, session.places = [], []
+            self.parked_tracks.add(session.track_id)
             return []
         session.done = True
         ts = session.last_ts
