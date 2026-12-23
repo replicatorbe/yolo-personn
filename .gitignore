@@ -26,6 +26,8 @@
 *.jpg
 *.jpeg
 *.mp4
+# Images de la documentation : plaques et visages masqués avant tout ajout
+!/docs/images/*.jpg
 
 # Python
 __pycache__/

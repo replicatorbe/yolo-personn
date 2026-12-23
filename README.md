@@ -4,6 +4,8 @@ Détection de **personnes**, d'**animaux** et de **véhicules** sur des caméras
 existantes, avec publication des résultats en **MQTT** pour Home Assistant, Jeedom ou tout autre
 client. Lecture des plaques d'immatriculation en option.
 
+![Personne, vélo et voitures détectés dans une rue](docs/images/detection-rue.jpg)
+
 ## Principes
 
 - Analyse locale : aucune image n'est envoyée vers un service extérieur.
@@ -64,6 +66,8 @@ enregistrer plutôt qu'inventer.
 Caméra au-dessus d'une place de parking : `plate_area` lit la plaque dans une zone fixe, une fois par arrivée,
 après rotation de l'image. Une voiture déjà garée au démarrage n'est pas signalée.
 
+![Voiture détectée sur une place de parking, plaque masquée](docs/images/detection-parking.jpg)
+
 Véhicules connus, recherche et export : voir [docs/utilisation.md](docs/utilisation.md).
 
 Les passages sont gardés dans `data/yolo-personn.db` pendant `plates.retention_days` jours (0 : sans limite).
@@ -87,6 +91,17 @@ message quand une personne est vue pendant les heures choisies. Réglages dans
 http://127.0.0.1:8080 pendant que l'application tourne : direct, passages, présences, véhicules connus et tracé
 des zones. Elle n'est accessible que depuis la machine. Pour l'ouvrir au réseau, mettre `web.host: 0.0.0.0` et
 un mot de passe `WEB_PASSWORD` dans `.env` ; hors du réseau local, la placer derrière un proxy HTTPS.
+
+**Direct** : ce que voit chaque caméra, et qui est présent.
+
+![Page Direct : trois caméras, une personne présente](docs/images/interface-direct.jpg)
+
+**Passages** : photos, plaques et véhicules connus.
+
+![Page Passages : photos, plaques et noms des véhicules](docs/images/interface-passages.jpg)
+
+*Images de démonstration : plaques inventées, vraies plaques et visages masqués. Photo de rue : « [Female cyclist on
+N Dearborn Street bike lane, Chicago, 2025](https://commons.wikimedia.org/wiki/File:Female_cyclist_on_N_Dearborn_Street_bike_lane,_Chicago,_2025.jpg) », Wikimedia Commons, CC0.*
 
 ## Architecture (MVC)
 
