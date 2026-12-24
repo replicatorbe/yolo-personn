@@ -19,12 +19,16 @@ PENDING_TTL = 1.5
 MOVING_TTL = 5.0
 STILL_TTL = 300.0  # un objet garé, détecté par intermittence, garde son ancrage
 # Un objet pris pour une personne garde un cadre identique ; une vraie personne, même debout, le fait varier.
-FROZEN_IOU = 0.85
+FROZEN_IOU = 0.78
 SURE = 0.6  # reconnue aussi nettement, une personne compte même figée
 FROZEN_S = 10.0
 DECOY_TTL = 86400.0
 # Un animal coupé par le bord de l'image est parfois lu « personne ».
 ANIMAL_MEMORY_S = 5.0
+# Couché, il peut l'être plus longtemps, mais son cadre reste à la même place.
+LYING_MEMORY_S = 30.0
+LYING_IOU = 0.5
+LYING_SCALE = 1.5
 
 
 _ids = count(1)
@@ -55,6 +59,7 @@ class Track:
     first_ts: float = 0.0
     frozen: bool = True  # cadre inchangé depuis le début et jamais reconnu nettement
     seen_as_itself: float = 0.0  # dernière lecture dans sa propre catégorie
+    box_as_itself: Box | None = None
 
     @property
     def box(self) -> Box:
@@ -72,7 +77,7 @@ class Track:
         if detection.confidence >= SURE or self.first.iou(detection.box) < FROZEN_IOU:
             self.frozen = False
         if detection.category is self.category:
-            self.seen_as_itself = ts
+            self.seen_as_itself, self.box_as_itself = ts, detection.box
         self.confidence = detection.confidence
         self.boxes.append(detection.box)
         if detection.category is self.category:
@@ -171,6 +176,15 @@ class Tracker:
         known = any(box.iou(track.box) >= FROZEN_IOU for box, _ in self._decoys)
         return not known and ts - track.first_ts >= FROZEN_S
 
+    @staticmethod
+    def _may_be_misread(track: Track, box: Box, ts: float) -> bool:
+        """Limité dans le temps : une vraie personne arrivée au même endroit doit être signalée."""
+        age, last = ts - track.seen_as_itself, track.box_as_itself
+        if age <= ANIMAL_MEMORY_S:
+            return True
+        lying = last is not None and last.iou(box) >= LYING_IOU and _scale(last, box) <= LYING_SCALE
+        return lying and age <= LYING_MEMORY_S
+
     def _misread_animal(self, detection: Detection, ts: float) -> Track | None:
         """Animal en mouvement dont cette « personne » prolonge le trajet."""
         if detection.category is not Category.PERSON:
@@ -183,8 +197,7 @@ class Tracker:
                 track.category is Category.ANIMAL
                 and self._confirmed(track)
                 and track.moved
-                # au-delà, une vraie personne arrivée au même endroit doit être signalée
-                and ts - track.seen_as_itself <= ANIMAL_MEMORY_S
+                and self._may_be_misread(track, detection.box, ts)
                 and track.box.iou(detection.box) >= MIN_IOU
                 and _scale(track.box, detection.box) <= SCALE
             ):

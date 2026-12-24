@@ -77,12 +77,14 @@ Trop de fausses détections : monter `confidence` ou exclure une zone dans l'int
 Le sol (gravier, pavés) a du grain, une carrosserie est lisse. `spots` mesure ce grain dans une petite zone.
 
 `plate` indique la voiture habituelle de la place. Garée, elle n'est plus comptée comme un passage quand une autre voiture
-la masque puis la découvre ; son départ reste lu.
+la masque puis la découvre ; son départ reste lu. Allumer ses phares ne compte pas non plus comme une arrivée.
 
 1. Prendre une caméra fixe. Poser `box` sur le capot ou le toit de la voiture garée, sans vitre ni bord de carrosserie.
 2. Lancer l'application : le journal indique `place … occupée (grain 0.012)`, puis la valeur place vide.
 3. Mettre `threshold` entre les deux. Si la caméra passe en noir et blanc la nuit, faire de même pour
    `infrared_threshold`, en vérifiant aussi l'aube et le crépuscule.
+4. Mesurer surtout la place **vide, de nuit et par temps de pluie** : un gravier mouillé et mal éclairé devient presque
+   aussi lisse qu'une voiture. Si les deux valeurs se rapprochent, déplacer `box` vers un endroit mieux éclairé.
 
 Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 
@@ -90,6 +92,6 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 
 - Un objet clair et immobile vu comme une personne peu sûre est ignoré 10 secondes, puis son emplacement est retenu.
   Une personne qui bouge, ou nettement reconnue, est signalée sans délai.
-- Un animal suivi reste un animal même si une image le fait passer pour une personne.
+- Un animal suivi reste un animal même si une image le fait passer pour une personne, 30 secondes au plus s'il est couché.
 - Le dos d'un animal qui dépasse seulement du bas de l'image ne donne pas de photo, mais peut encore publier une présence
   ou une alerte : dans le doute, l'application prévient.

@@ -37,5 +37,11 @@ class ParkedPlates:
         if plate := clean(plate):
             self._plates = self._plates | {plate} if parked else self._plates - {plate}
 
+    def snapshot(self) -> ParkedPlates:
+        """Copie qui ne suit pas les changements ultérieurs."""
+        copy = ParkedPlates()
+        copy._plates = self._plates
+        return copy
+
     def __contains__(self, plate: str) -> bool:
         return any(compatible(plate, p) for p in self._plates)

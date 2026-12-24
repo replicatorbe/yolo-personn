@@ -108,8 +108,23 @@ def test_dog_read_as_a_person_stays_a_dog():
 def test_person_where_the_dog_was_is_reported_within_seconds():
     tracker = Tracker()
     feed(tracker, [[dog(i)] for i in range(8)])
-    seen = [tracker.update([dog(8 + i % 2, Category.PERSON)], 2 + i * 0.25) for i in range(40)]
+    person = [det(x=210 + 5 * (i % 2), y=20, w=80, h=170) for i in range(40)]
+    seen = [tracker.update([p], 2 + i * 0.25) for i, p in enumerate(person)]
     assert any(t.category is Category.PERSON for tracks in seen[:30] for t in tracks)
+
+
+def test_dog_lying_down_stays_a_dog_but_not_forever():
+    tracker = Tracker()
+    feed(tracker, [[dog(i)] for i in range(8)])
+    seen = [tracker.update([dog(8 + i % 2, Category.PERSON)], 2 + i * 0.25) for i in range(200)]
+    first = next(i for i, ts in enumerate(seen) if any(t.category is Category.PERSON for t in ts))
+    assert 100 <= first <= 140  # environ 30 s
+
+
+def test_object_whose_box_wavers_is_still_an_object_but_a_leaning_person_is_not():
+    boxes = [(0, 200), (8, 192), (21, 180), (29, 172)]  # x, largeur : 82 % du cadre au moins en commun
+    assert not any(feed(Tracker(), [[det(x=100 + x, w=w, h=280, conf=0.49)] for x, w in boxes]))
+    assert feed(Tracker(), [[det(x=100 + 35 * (i % 2), w=200, h=280, conf=0.49)] for i in range(4)])[-1]
 
 
 def test_person_walking_the_dog_is_seen_at_once():

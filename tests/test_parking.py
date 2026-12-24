@@ -84,3 +84,11 @@ def test_spot_message_is_retained_and_matches_discovery():
     assert message.retain and body["occupied"] is True and body["since"] is None
     config = json.loads(view.spot_discovery("cam", "Cam", "a", "A", True).payload)
     assert config["state_topic"] == message.topic
+
+
+def test_arrival_at_night_is_seen_at_once_even_with_little_contrast():
+    empty, parked = (scene(g, light=30, colour=False) for g in (3, 1))
+    threshold = (texture(empty, BOX) * texture(parked, BOX)) ** 0.5
+    film = Film(infrared_threshold=threshold)
+    film.show(empty, 60)
+    assert film.show(parked, 30)[1:] == [(True, 60)]

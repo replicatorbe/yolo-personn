@@ -17,6 +17,8 @@ SAME_PLACE_S = 3.0
 SLIVER_HEIGHT = 0.2  # part de l'image : une personne tout près de la caméra est bien plus haute
 SLIVER = 1.3  # largeur / hauteur : forme plate qui dépasse du bas de l'image (dos d'un animal)
 
+BOTTOM = 0.01  # part de l'image : le cadre s'arrête parfois à quelques pixels du bord
+
 
 @dataclass(slots=True)
 class _Session:
@@ -32,7 +34,7 @@ def _is_sliver(track: Track, height: int) -> bool:
     box = track.box
     tall = box.y2 - box.y1
     flat = box.x2 - box.x1 > SLIVER * tall and tall < SLIVER_HEIGHT * height
-    return track.category is Category.PERSON and flat and box.y2 >= height - 2
+    return track.category is Category.PERSON and flat and box.y2 >= height * (1 - BOTTOM)
 
 
 def _score(box: Box, confidence: float, width: int, height: int) -> float:

@@ -21,6 +21,7 @@ CONFIRM_S = 15.0  # un piéton ou des phares ne durent pas
 DOUBT = 0.1  # autour du seuil, ne pas trancher
 # Une voiture change le grain d'un coup (facteur 10 et plus) ; le soleil qui voile l'objectif, bien moins.
 SUDDEN_RATIO = 6.5
+INFRARED_SUDDEN_RATIO = 2.0  # de nuit, pas de soleil, et une voiture change bien moins le grain
 SUDDEN_SAMPLES = 10
 MOVE_MEMORY_S = 120.0
 GAP_S = 5.0  # images manquantes : le mouvement a pu échapper
@@ -57,18 +58,18 @@ class SpotWatcher:
         self._recent: deque[float] = deque(maxlen=SUDDEN_SAMPLES)
         self._moved_at = float("-inf")
 
-    def _watch_movement(self, value: float, ts: float) -> None:
+    def _watch_movement(self, value: float, ts: float, ratio: float) -> None:
         if ts - self._sampled > GAP_S and self._recent:
             self._recent.clear()
             self._moved_at = ts
         self._recent.append(value)
-        if max(self._recent) > SUDDEN_RATIO * min(self._recent):
+        if max(self._recent) > ratio * min(self._recent):
             self._moved_at = ts
 
-    def _verdict(self, image: np.ndarray, value: float) -> bool | None:
+    def _verdict(self, value: float, infrared: bool) -> bool | None:
         config = self._config
-        infrared = config.infrared_threshold is not None and is_infrared(image)
-        threshold = config.infrared_threshold if infrared else config.threshold
+        night = infrared and config.infrared_threshold is not None
+        threshold = config.infrared_threshold if night else config.threshold
         if abs(value - threshold) < threshold * DOUBT:
             return None
         return value < threshold
@@ -78,9 +79,10 @@ class SpotWatcher:
         if ts - self._sampled < SAMPLE_S:
             return None
         value = self.grain = texture(image, self._config.box)
-        self._watch_movement(value, ts)
+        infrared = is_infrared(image)
+        self._watch_movement(value, ts, INFRARED_SUDDEN_RATIO if infrared else SUDDEN_RATIO)
         self._sampled = ts
-        occupied = self._verdict(image, value)
+        occupied = self._verdict(value, infrared)
         if occupied is None or (self.state is not None and occupied == self.state.occupied):
             self._candidate = None
             return None

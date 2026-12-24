@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from yolo_personn.config import PlateAreaConfig
+from yolo_personn.models.parking import ParkedPlates
 from yolo_personn.models.plates import Passage, PlateReading, vote
 from yolo_personn.services.plate_reader import PlateReader
 from yolo_personn.services.plate_session import SURE_READINGS
@@ -37,13 +38,21 @@ class PlateAreaCollector:
     parked_tracks: frozenset[int] = frozenset()  # une zone fixe ne suit aucun véhicule
 
     def __init__(
-        self, camera_id: str, reader: PlateReader, min_width: float, formats: list[str], area: PlateAreaConfig
+        self,
+        camera_id: str,
+        reader: PlateReader,
+        min_width: float,
+        formats: list[str],
+        area: PlateAreaConfig,
+        parked: ParkedPlates | None = None,
     ):
         self._camera_id = camera_id
         self._reader = reader
         self._min_width = min_width
         self._formats = formats
         self._area = area
+        self._parked = parked or ParkedPlates()
+        self._already = self._parked.snapshot()  # voitures garées avant le changement en cours
         self._previous: np.ndarray | None = None
         self._calm: np.ndarray | None = None  # dernier état sans mouvement
         self._moved_at = float("-inf")
@@ -89,6 +98,8 @@ class PlateAreaCollector:
         thumb = cv2.cvtColor(cv2.resize(crop, THUMB, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
         previous, self._previous = self._previous, thumb
         if previous is not None and _difference(previous, thumb) > MOVING:
+            if not self._moved:
+                self._already = self._parked.snapshot()
             self._moved, self._moved_at = True, ts
             self._stop_reading()
             return []
@@ -120,7 +131,7 @@ class PlateAreaCollector:
     def close(self) -> list[Passage]:
         result, photo = vote(self._readings, self._formats), self._photo
         self._stop_reading()
-        if result is None:
+        if result is None or result.plate in self._already:  # phares, lumière : elle n'est pas arrivée
             return []
         passage = Passage(self._camera_id, self._moved_at, result.plate, result.confidence, result.readings)
         if photo is not None:

@@ -1,6 +1,7 @@
 import numpy as np
 
 from yolo_personn.config import PlateAreaConfig
+from yolo_personn.models.parking import ParkedPlates
 from yolo_personn.models.plates import PlateReading
 from yolo_personn.services.plate_area import PlateAreaCollector
 
@@ -21,9 +22,9 @@ class CarReader:
         return PlateReading("1ABC234", (0.98,) * 7, 90) if visible else None
 
 
-def make(reader, **area):
+def make(reader, parked=None, **area):
     config = PlateAreaConfig(box=(0, 0, 0.25, 1), **area)
-    return PlateAreaCollector("cam", reader, 60, ["NLLLDDD"], config)
+    return PlateAreaCollector("cam", reader, 60, ["NLLLDDD"], config, parked)
 
 
 class Film:
@@ -90,3 +91,24 @@ def test_photo_of_the_area_is_upright_and_given_once():
     (passage,) = film.passages
     assert film.collector.photo(passage).shape == (100, 200, 3)
     assert film.collector.photo(passage) is None
+
+
+def test_headlights_of_the_parked_car_are_not_an_arrival():
+    parked = ParkedPlates()
+    parked.set("1ABC234", True)
+    film = Film(make(CarReader(), parked))
+    film.show(PARKED, 10)
+    lights = PARKED.copy()
+    lights[:80, :80] = 90
+    assert film.show(lights, 60) == 0
+    assert Film(make(CarReader())).show(PARKED, 10) == 0
+
+
+def test_arrival_is_a_passage_even_if_the_spot_is_confirmed_before_the_reading():
+    parked, reader = ParkedPlates(), CarReader(readable=False)
+    film = Film(make(reader, parked))
+    film.show(EMPTY, 10)
+    film.show(PARKED, 20)
+    parked.set("1ABC234", True)
+    reader.readable = True
+    assert film.show(PARKED, 30) == 1

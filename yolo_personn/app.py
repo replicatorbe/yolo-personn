@@ -45,7 +45,7 @@ def make_collectors(
         raise ConfigError("lecture des plaques non installée : uv sync --extra plates") from None
     p = config.plates
     return {
-        c.id: PlateAreaCollector(c.id, reader, p.min_width, p.formats, c.plate_area)
+        c.id: PlateAreaCollector(c.id, reader, p.min_width, p.formats, c.plate_area, parked)
         if c.plate_area
         else PlateCollector(c.id, reader, p.min_width, p.formats, parked)
         for c in cameras

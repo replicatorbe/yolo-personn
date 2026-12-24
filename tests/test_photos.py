@@ -100,6 +100,13 @@ def test_parked_car_has_no_photo_unless_it_leaves():
     assert collector.close() == []
 
 
+def test_flat_shape_a_few_pixels_above_the_bottom_is_not_a_person_photo():
+    collector, track = PhotoCollector("cam", [Category.PERSON]), Track(Category.PERSON, 0)
+    for i, gap in enumerate((0, 3, 1)):
+        collector.update(IMAGE, see(track, i * 0.25, y=340 - gap, w=200, h=60), i * 0.25)
+    assert collector.close() == []
+
+
 def test_flat_shape_at_the_bottom_is_not_a_person_photo_unless_more_is_seen():
     for heights, photos in (([60, 70, 75], 0), ([60, 70, 300], 1), ([140, 145, 150], 1)):
         collector, track = PhotoCollector("cam", [Category.PERSON]), Track(Category.PERSON, 0)
