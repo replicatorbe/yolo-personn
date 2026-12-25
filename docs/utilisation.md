@@ -95,3 +95,17 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 - Un animal suivi reste un animal même si une image le fait passer pour une personne, 30 secondes au plus s'il est couché.
 - Le dos d'un animal qui dépasse seulement du bas de l'image ne donne pas de photo, mais peut encore publier une présence
   ou une alerte : dans le doute, l'application prévient.
+- `check_animals: true` demande un second avis à un modèle plus précis (`detector.check_model`, 44 Mo, téléchargé au
+  premier lancement) : la photo d'un animal pris pour une personne est classée « animal ». Présence et alerte ne changent
+  pas, car ce modèle se trompe parfois sur de vraies personnes la nuit. À réserver aux caméras où passe un animal.
+- `steady_glare: true` ignore 10 secondes les reflets de lampes, au cadre parfaitement fixe. Une personne immobile est
+  alors signalée plus tard : à éviter sur une caméra qui donne l'alerte.
+
+## Alerter seulement chez soi
+
+`alert_zone` est une liste de polygones, en fractions de l'image. Une personne y déclenche une alerte quand ses pieds,
+c'est-à-dire le bas de son cadre, sont dedans. Ailleurs, elle reste enregistrée et photographiée. Sans zone, l'alerte vaut
+partout.
+
+Laisser de la marge : une personne derrière une voiture ou une haie n'est vue qu'à moitié, et ses « pieds » remontent.
+Si une caméra motorisée change de position, sa zone est à refaire.

@@ -76,6 +76,10 @@ cameras:
       include: []
       exclude:
         - [[0.0, 0.0], [1.0, 0.0], [1.0, 0.2], [0.0, 0.2]]
+    alert_zone:             # alerter seulement si quelqu'un entre ici, pas dans la rue ; absent : partout
+      - [[0.0, 0.5], [1.0, 0.5], [1.0, 1.0], [0.0, 1.0]]
+    check_animals: true     # second avis : photo d'un animal pris pour une personne
+    # steady_glare: true    # reflets de lampes pris pour des personnes
 
   - id: allee
     name: Allée

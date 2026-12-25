@@ -9,12 +9,13 @@ from yolo_personn.models.plates import clean, compatible
 
 @dataclass(frozen=True, slots=True)
 class SpotState:
-    """Dit qu'une place est occupée, pas par quelle voiture."""
+    """`visitor` : une autre voiture que l'habituelle, reconnue à sa plaque ; sinon on ne sait pas."""
 
     spot_id: str
     name: str
     occupied: bool
     since: float | None  # None : déjà dans cet état au démarrage
+    visitor: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +33,15 @@ class ParkedPlates:
 
     def __init__(self) -> None:
         self._plates: frozenset[str] = frozenset()
+        self._usual: frozenset[str] = frozenset()
+
+    def expect(self, plate: str) -> None:
+        """Déclare la voiture habituelle d'une place."""
+        if plate := clean(plate):
+            self._usual = self._usual | {plate}
+
+    def usual(self, plate: str) -> bool:
+        return any(compatible(plate, p) for p in self._usual)
 
     def set(self, plate: str, parked: bool) -> None:
         if plate := clean(plate):

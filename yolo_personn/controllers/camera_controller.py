@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from dataclasses import replace
 
 import cv2
 import numpy as np
@@ -16,6 +17,7 @@ from yolo_personn.models.geometry import ZoneFilter
 from yolo_personn.models.parking import ParkedPlates, SpotChange, SpotState
 from yolo_personn.models.plates import Passage
 from yolo_personn.models.repository import Repository, identify
+from yolo_personn.services.animal_check import AnimalCheck
 from yolo_personn.services.detector import Detector
 from yolo_personn.services.motion import MotionDetector
 from yolo_personn.services.mqtt import Transport
@@ -25,13 +27,15 @@ from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_area import PlateAreaCollector
 from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.presence import PresenceEngine
-from yolo_personn.services.tracker import Tracker
+from yolo_personn.services.tracker import Track, Tracker
 from yolo_personn.services.video import Frame, VideoSource
 from yolo_personn.views.mqtt_messages import MqttView
 from yolo_personn.views.renderer import render
 
 log = logging.getLogger(__name__)
 HEARTBEAT_S = 1.0  # même sans mouvement, une personne immobile doit rester détectée
+VISITOR_S = 300.0  # entre la plaque lue à l'entrée et la voiture garée
+VISITOR = "Autre véhicule"
 
 
 class CameraController:
@@ -48,6 +52,7 @@ class CameraController:
         record: bool = True,
         alerts: AlertBook | None = None,
         parked: ParkedPlates | None = None,
+        animal_check: AnimalCheck | None = None,
     ):
         """`record` : False pour un essai, rien n'est alors enregistré."""
         self.config = self._config = config
@@ -68,8 +73,14 @@ class CameraController:
         self._spots = [SpotWatcher(s) for s in config.spots]
         self._spot_plates = {s.id: s.plate for s in config.spots}
         self._parked = parked or ParkedPlates()
+        for plate in self._spot_plates.values():
+            self._parked.expect(plate)
+        self._last_plate: Passage | None = None
+        self._animal_check = animal_check if config.check_animals else None
+        self._alert_zone = ZoneFilter(config.alert_zone, [])
+        self._alertable: dict[Category, str] = {}  # présences entrées dans la zone d'alerte
         self._alerts = alerts or AlertBook([])
-        self._tracker = Tracker(config.min_hits, config.rest_after_s)
+        self._tracker = Tracker(config.min_hits, config.rest_after_s, config.steady_glare)
         self._presence = PresenceEngine(config.id, config.clear_s)
         self._last_analysis = float("-inf")
         self._online: bool | None = None
@@ -125,7 +136,7 @@ class CameraController:
         self._last = (image, detections)
         tracks = self._tracker.update(detections, frame.ts)
         self._publish(self._presence.update(tracks, frame.ts))
-        self._alert(frame.ts)
+        self._alert(image, tracks, frame.ts)
         self._watch_spots(image, frame.ts)
         photos = []
         if self._photos is not None:
@@ -172,6 +183,7 @@ class CameraController:
     def _publish_plates(self, passages: list[Passage]) -> None:
         for passage in passages:
             vehicle = identify(passage.plate, self._repository.vehicles())
+            self._last_plate = passage
             if self._record:
                 self._repository.add_passage(passage)
                 self._save_plate_photo(passage)
@@ -193,9 +205,15 @@ class CameraController:
 
     def _watch_spots(self, image: np.ndarray, ts: float) -> None:
         for watcher in self._spots:
+            before = watcher.state
             state = watcher.update(image, ts)
             if state is not None:
-                self._parked.set(self._spot_plates[state.spot_id], state.occupied)
+                if state.occupied:
+                    state = watcher.state = replace(state, visitor=self._visitor(state))
+                else:
+                    self._last_plate = None  # sa plaque, relue en partant, n'annonce pas la voiture suivante
+                usual = state.occupied and state.visitor is None
+                self._parked.set(self._spot_plates[state.spot_id], usual)
                 log.info(
                     "%s : place %s %s (grain %.3f)",
                     self._config.id,
@@ -204,12 +222,29 @@ class CameraController:
                     watcher.grain,
                 )
                 if self._record and state.since is not None:
-                    change = SpotChange(self._config.id, state.name, state.occupied, state.since)
+                    visitor = state.visitor if state.occupied else before and before.visitor
+                    change = SpotChange(self._config.id, visitor or state.name, state.occupied, state.since)
                     self._repository.add_spot_change(change)
                 self._transport.send(self._view.spot(self._config.id, self._config.name, state))
 
-    def _alert(self, ts: float) -> None:
-        for alert in self._alerts.check(list(self.present.values()), ts):
+    def _visitor(self, state: SpotState) -> str | None:
+        last, usual = self._last_plate, self._spot_plates[state.spot_id]
+        if not usual or last is None or state.since is None or state.since - last.seen_at > VISITOR_S:
+            return None
+        if self._parked.usual(last.plate):
+            return None
+        vehicle = identify(last.plate, self._repository.vehicles())
+        return vehicle.name if vehicle else VISITOR
+
+    def _alert(self, image: np.ndarray, tracks: list[Track], ts: float) -> None:
+        height, width = image.shape[:2]
+        for track in tracks:
+            x, y = track.box.foot
+            event = self.present.get(track.category)
+            if event is not None and self._alert_zone.accepts((x / width, y / height)):
+                self._alertable[track.category] = event.id
+        present = [e for e in self.present.values() if self._alertable.get(e.category) == e.id]
+        for alert in self._alerts.check(present, ts):
             log.info("%s : alerte %s", self._config.id, alert.rule.id)
             self._transport.send(self._view.alert(alert, self._config.name))
 
@@ -221,6 +256,10 @@ class CameraController:
         if not self._record:
             return
         for sighting, image in photos:
+            if self._animal_check is not None and sighting.category is Category.PERSON:
+                animal = self._animal_check.label(image)
+                if animal is not None:
+                    sighting.category, sighting.label = Category.ANIMAL, animal
             sighting.photo = self._store.save(sighting, image)
             self._repository.add_sighting(sighting)
 

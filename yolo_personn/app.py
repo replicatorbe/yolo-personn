@@ -13,6 +13,7 @@ from yolo_personn.models.alerts import AlertBook
 from yolo_personn.models.domain import Category
 from yolo_personn.models.parking import ParkedPlates
 from yolo_personn.models.repository import Repository
+from yolo_personn.services.animal_check import ModelCheck
 from yolo_personn.services.detector import Detector, YoloDetector
 from yolo_personn.services.mqtt import ConsoleTransport, MqttTransport, Transport
 from yolo_personn.services.photo_store import PhotoStore
@@ -69,6 +70,11 @@ class App:
         self._store = PhotoStore(config.storage.photos)
         self._config = config
         alerts = AlertBook(a.rule() for a in config.alerts)  # partagé : le délai vaut pour toutes les caméras
+        check = None
+        if any(c.check_animals and c.photos for c in cameras):
+            check = ModelCheck(
+                YoloDetector(config.detector.check_model, config.detector.device, config.detector.imgsz)
+            )
         self._controllers = {
             c.id: CameraController(
                 c,
@@ -82,6 +88,7 @@ class App:
                 record=not dry_run,
                 alerts=alerts,
                 parked=parked,
+                animal_check=check,
             )
             for c in cameras
         }

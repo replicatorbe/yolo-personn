@@ -22,6 +22,9 @@ STILL_TTL = 300.0  # un objet garé, détecté par intermittence, garde son ancr
 FROZEN_IOU = 0.78
 SURE = 0.6  # reconnue aussi nettement, une personne compte même figée
 FROZEN_S = 10.0
+# Reflet de lampe dans l'objectif : reconnu parfois nettement, mais plus immobile encore.
+GLARE_IOU = 0.88
+GLARE_SURE = 0.85
 DECOY_TTL = 86400.0
 # Un animal coupé par le bord de l'image est parfois lu « personne ».
 ANIMAL_MEMORY_S = 5.0
@@ -69,12 +72,16 @@ class Track:
     def label(self) -> str:
         return self.labels.most_common(1)[0][0]
 
-    def add(self, detection: Detection, ts: float, rest_after_s: float) -> None:
+    def add(self, detection: Detection, ts: float, rest_after_s: float, glare: bool = False) -> None:
         self.hits += 1
         self.last_ts = ts
         if self.first is None:
             self.first, self.first_ts = detection.box, ts
-        if detection.confidence >= SURE or self.first.iou(detection.box) < FROZEN_IOU:
+        same = self.first.iou(detection.box)
+        sure = detection.confidence >= SURE
+        if glare and same >= GLARE_IOU and detection.confidence < GLARE_SURE:
+            sure = False
+        if sure or same < FROZEN_IOU:
             self.frozen = False
         if detection.category is self.category:
             self.seen_as_itself, self.box_as_itself = ts, detection.box
@@ -109,7 +116,8 @@ class Track:
 
 
 class Tracker:
-    def __init__(self, min_hits: int = 3, rest_after_s: float = 120.0):
+    def __init__(self, min_hits: int = 3, rest_after_s: float = 120.0, steady_glare: bool = False):
+        self._glare = steady_glare
         self._min_hits = min_hits
         self._rest_after_s = rest_after_s
         self._tracks: list[Track] = []
@@ -224,7 +232,7 @@ class Tracker:
                 continue
             used_tracks.add(i)
             used_detections.add(j)
-            self._tracks[i].add(detections[j], ts, self._rest_after_s)
+            self._tracks[i].add(detections[j], ts, self._rest_after_s, self._glare)
             seen.append(self._tracks[i])
         for j, detection in enumerate(detections):
             if j not in used_detections:
@@ -235,7 +243,7 @@ class Tracker:
                         seen.append(animal)
                     continue
                 track = Track(detection.category, ts)
-                track.add(detection, ts, self._rest_after_s)
+                track.add(detection, ts, self._rest_after_s, self._glare)
                 self._tracks.append(track)
                 seen.append(track)
         return [t for t in seen if self._counts(t, ts)]

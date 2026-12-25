@@ -59,6 +59,7 @@ class DetectorConfig(Model):
     model: str = "models/yolo26n.pt"
     device: str = "auto"
     imgsz: int = Field(640, ge=160)
+    check_model: str = "models/yolo26m.pt"  # chargé seulement si une caméra demande check_animals
 
 
 class ZonesConfig(Model):
@@ -192,6 +193,10 @@ class CameraConfig(CameraSettings):
     plate_area: PlateAreaConfig | None = None
     spots: list[SpotConfig] = []
     zones: ZonesConfig = ZonesConfig()
+    # polygones où une personne déclenche une alerte ; vide : partout
+    alert_zone: list[Annotated[list[tuple[Fraction, Fraction]], Field(min_length=3)]] = []
+    check_animals: bool = False  # second avis sur les photos de personnes
+    steady_glare: bool = False  # reflets pris pour des personnes
 
 
 class Config(Model):

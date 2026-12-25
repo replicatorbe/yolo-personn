@@ -132,3 +132,13 @@ def test_person_walking_the_dog_is_seen_at_once():
     frames = [[dog(i), det(x=60 + 20 * i, y=20, w=80, h=200)] for i in range(4)]
     seen = [tracker.update(f, i * 0.25) for i, f in enumerate(frames)]
     assert {t.category for t in seen[-1]} == {Category.PERSON, Category.ANIMAL}
+
+
+def test_steady_glare_is_ignored_even_when_sure_but_only_where_asked():
+    glare = [[det(x=100 + i % 2, w=200, h=400, conf=0.75)] for i in range(16)]
+    assert any(feed(Tracker(), glare))
+    tracker = Tracker(steady_glare=True)
+    assert not any(feed(tracker, glare)) and not any(feed(tracker, glare, start=60))
+    visitor = [[det(x=100 + 30 * (i % 2), w=200, h=400, conf=0.75)] for i in range(4)]
+    assert feed(tracker, visitor, start=120)[-1]
+    assert feed(Tracker(steady_glare=True), [[det(conf=0.9)]] * 3)[-1]

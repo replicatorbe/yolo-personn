@@ -70,11 +70,15 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
   "spot": "place1",
   "name": "Voiture de Maman",
   "occupied": true,
-  "since": "2026-01-15T18:02:10+01:00"
+  "since": "2026-01-15T18:02:10+01:00",
+  "visitor": null
 }
 ```
 
 - `occupied` dit qu'une voiture est sur la place, sans dire laquelle : un visiteur garé là compte aussi.
+- `visitor` nomme un autre véhicule que l'habituel, si sa plaque a été lue par la même caméra dans les 5 minutes
+  précédentes : nom enregistré, sinon « Autre véhicule ». `null` : voiture habituelle, ou plaque illisible.
+  La voiture habituelle est donc là si `occupied` est vrai et `visitor` nul ; c'est ce que montre Home Assistant.
 - `since` vaut `null` tant que la place n'a pas changé depuis le démarrage de l'application.
 - Le changement est publié une quinzaine de secondes après le mouvement.
 - Ce message est conservé et dit si quelqu'un est chez vous : protéger le broker par un mot de passe.
@@ -98,6 +102,7 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 
 - `event` est l'`id` de la présence publiée sur `yolo-personn/<camera>/event`.
 - Une alerte par présence, et au plus une par règle toutes les `repeat_s` secondes.
+- Avec `alert_zone`, seulement si quelqu'un entre dans la zone ; la présence, elle, est publiée dans tous les cas.
 
 ## Home Assistant
 

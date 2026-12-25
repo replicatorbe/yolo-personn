@@ -99,6 +99,7 @@ class MqttView:
             "name": spot.name,
             "occupied": spot.occupied,
             "since": _iso(spot.since),
+            "visitor": spot.visitor,
         }
         return Message(
             f"{self._base}/{camera_id}/spot/{spot.spot_id}", json.dumps(payload, ensure_ascii=False), True
@@ -117,7 +118,7 @@ class MqttView:
             "name": name,
             "unique_id": uid,
             "state_topic": source,
-            "value_template": "{{ 'ON' if value_json.occupied else 'OFF' }}",
+            "value_template": "{{ 'ON' if value_json.occupied and not value_json.visitor else 'OFF' }}",
             "json_attributes_topic": source,
             "device_class": "occupancy",
             "icon": "mdi:car",
