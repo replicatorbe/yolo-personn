@@ -1,21 +1,39 @@
-"""État d'une place de parking."""
+"""État d'une place de parking et identité de la voiture garée."""
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 
 from yolo_personn.models.plates import clean, compatible
 
+UNIDENTIFIED = "Véhicule non identifié"
+OTHER = "Autre véhicule"
+
 
 @dataclass(frozen=True, slots=True)
 class SpotState:
-    """`visitor` : une autre voiture que l'habituelle, reconnue à sa plaque ; sinon on ne sait pas."""
+    """L'identité ne vient que d'une plaque lue, jamais d'une habitude."""
 
     spot_id: str
     name: str
     occupied: bool
     since: float | None  # None : déjà dans cet état au démarrage
-    visitor: str | None = None
+    by_plate: bool = False  # la plaque de la voiture habituelle est connue : l'identité peut être vérifiée
+    vehicle: str | None = None
+    usual: bool | None = None  # voiture habituelle, autre voiture, ou None : non identifiée
+
+    @property
+    def unidentified(self) -> bool:
+        return self.occupied and self.by_plate and self.usual is None
+
+    @property
+    def visitor(self) -> str | None:
+        return self.vehicle if self.usual is False else None
+
+    @property
+    def label(self) -> str:
+        return UNIDENTIFIED if self.unidentified else self.vehicle or self.name
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,26 +47,40 @@ class SpotChange:
 
 
 class ParkedPlates:
-    """Plaques des voitures garées, partagées entre les caméras."""
+    """Plaques des voitures habituelles, partagées entre les caméras : garées ou non, vues quand."""
 
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         self._plates: frozenset[str] = frozenset()
-        self._usual: frozenset[str] = frozenset()
+        self._seen: dict[str, float] = {}  # voitures habituelles -> dernière lecture en mouvement
 
     def expect(self, plate: str) -> None:
         """Déclare la voiture habituelle d'une place."""
         if plate := clean(plate):
-            self._usual = self._usual | {plate}
+            with self._lock:
+                self._seen.setdefault(plate, float("-inf"))
 
     def usual(self, plate: str) -> bool:
-        return any(compatible(plate, p) for p in self._usual)
+        with self._lock:
+            return any(compatible(plate, p) for p in self._seen)
+
+    def saw(self, plate: str, ts: float) -> None:
+        with self._lock:
+            for usual, last in self._seen.items():
+                if compatible(plate, usual):
+                    self._seen[usual] = max(last, ts)
+
+    def last_seen(self, plate: str) -> float:
+        with self._lock:
+            return self._seen.get(clean(plate), float("-inf"))
 
     def set(self, plate: str, parked: bool) -> None:
         if plate := clean(plate):
-            self._plates = self._plates | {plate} if parked else self._plates - {plate}
+            with self._lock:
+                self._plates = self._plates | {plate} if parked else self._plates - {plate}
 
     def snapshot(self) -> ParkedPlates:
-        """Copie qui ne suit pas les changements ultérieurs."""
+        """Voitures garées à cet instant, sans suivre les changements ultérieurs."""
         copy = ParkedPlates()
         copy._plates = self._plates
         return copy

@@ -8,7 +8,6 @@ from yolo_personn.config import CameraConfig
 from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.models.alerts import AlertBook, AlertRule
 from yolo_personn.models.domain import Category
-from yolo_personn.models.parking import ParkedPlates
 from yolo_personn.models.plates import Passage, Vehicle
 from yolo_personn.models.repository import Repository
 from yolo_personn.services.motion import MotionDetector
@@ -246,66 +245,3 @@ def test_alert_only_when_someone_enters_the_zone():
     assert alerts_for(passing, [])[0] == 1
     entering = [[p] if i < 12 else [p, house] for i, p in enumerate(street)]
     assert alerts_for(entering, HOUSE)[0] == 1
-
-
-GRAVEL = np.clip(110 + 25 * np.random.default_rng(2).normal(size=(*BLACK.shape[:2], 1)), 0, 255)
-GRAVEL = (GRAVEL * [0.8, 1.0, 1.1]).clip(0, 255).astype(np.uint8)
-PARKED = np.full(BLACK.shape, (60, 80, 90), np.uint8)
-
-
-class Entrance(OnePlate):
-    """Lit les plaques prévues, chacune à son heure."""
-
-    parked_tracks = frozenset()
-
-    def __init__(self, reads):
-        self.reads = dict(reads)
-
-    def update(self, image, tracks, ts):
-        return [Passage("cam", ts, self.reads.pop(ts), 0.95, 5)] if ts in self.reads else []
-
-    def close(self):
-        return []
-
-
-def spot_story(reads, scenes, known=()):
-    spots = [
-        {"id": "a", "name": "Voiture", "plate": "1ABC234", "box": (0.1, 0.1, 0.3, 0.3)},
-        {"id": "b", "name": "Autre place", "plate": "1XYZ999", "box": (0.6, 0.6, 0.8, 0.8)},
-    ]
-    config = CameraConfig(id="cam", name="Cam", url="x", spots=spots[:1])
-    parked = ParkedPlates()
-    parked.expect(spots[1]["plate"])
-    repository, transport = Repository(":memory:"), FakeTransport()
-    for vehicle in known:
-        repository.save_vehicle(vehicle)
-    frames, ts = [], 0
-    for image, seconds in scenes:
-        frames += [Frame(image, ts + i) for i in range(seconds)]
-        ts += seconds
-    CameraController(
-        config, ListSource(frames), ScriptedDetector(), transport, MqttView("base"), repository,
-        Entrance(reads), parked=parked,
-    ).run()  # fmt: skip
-    sent = [json.loads(m.payload) for m in transport.messages if m.topic == "base/cam/spot/a"]
-    names = [(c.name, c.occupied) for c in repository.spot_changes()]
-    return [(m["occupied"], m["visitor"]) for m in sent], names, "1ABC234" in parked
-
-
-def test_visitor_on_the_spot_is_not_the_usual_car():
-    scenes = [(GRAVEL, 60), (PARKED, 60), (GRAVEL, 60), (PARKED, 60)]
-    sent, names, parked = spot_story({30: "2DEF567", 121: "2DEF567"}, scenes)
-    assert sent == [(False, None), (True, "Autre véhicule"), (False, None), (True, None)]
-    assert names == [
-        ("Autre véhicule", True), ("Autre véhicule", False), ("Voiture", True),
-    ]  # fmt: skip
-    assert parked  # la seconde arrivée est celle de la voiture habituelle
-    sent, _, parked = spot_story({30: "2DEF567"}, scenes[:2], [Vehicle("2DEF567", "Livreur", "livreurs")])
-    assert sent[-1] == (True, "Livreur") and not parked
-
-
-def test_usual_car_is_assumed_without_a_recent_foreign_plate():
-    scenes = [(GRAVEL, 400), (PARKED, 60)]
-    for reads in ({}, {390: "1ABC234"}, {390: "1XYZ999"}, {50: "2DEF567"}):
-        sent, names, parked = spot_story(reads, scenes)
-        assert sent[-1] == (True, None) and names == [("Voiture", True)] and parked

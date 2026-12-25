@@ -93,6 +93,8 @@ class SpotWatcher:
         if ts - self._candidate_at < (CONFIRM_S if sudden else SETTLED_S):
             return None
         since = None if self.state is None else self._candidate_at
-        self.state = SpotState(self._config.id, self._config.name, occupied, since)
+        self.state = SpotState(
+            self._config.id, self._config.name, occupied, since, by_plate=bool(self._config.plate)
+        )
         self._candidate = None
         return self.state

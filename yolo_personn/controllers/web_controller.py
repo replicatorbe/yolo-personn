@@ -116,7 +116,7 @@ def create_app(
         return {
             cid: {
                 "online": c.online,
-                "spots": [{"name": s.visitor or s.name, "occupied": s.occupied} for s in c.spots],
+                "spots": [{"name": s.label, "occupied": s.occupied} for s in c.spots],
                 "present": {str(k): label_fr(e.label) for k, e in dict(c.present).items()},
             }
             for cid, c in cameras.items()

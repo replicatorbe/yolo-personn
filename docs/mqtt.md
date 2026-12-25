@@ -71,15 +71,26 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
   "name": "Voiture de Maman",
   "occupied": true,
   "since": "2026-01-15T18:02:10+01:00",
+  "vehicle": "Voiture de Maman",
+  "usual": true,
   "visitor": null
 }
 ```
 
 - `occupied` dit qu'une voiture est sur la place, sans dire laquelle : un visiteur garé là compte aussi.
-- `visitor` nomme un autre véhicule que l'habituel, si sa plaque a été lue par la même caméra dans les 5 minutes
-  précédentes : nom enregistré, sinon « Autre véhicule ». `null` : voiture habituelle, ou plaque illisible.
-  La voiture habituelle est donc là si `occupied` est vrai et `visitor` nul ; c'est ce que montre Home Assistant.
-- `since` vaut `null` tant que la place n'a pas changé depuis le démarrage de l'application.
+- L'identité vient toujours d'une plaque lue. Elle demande `plate` dans la configuration de la place ; sinon `vehicle`,
+  `usual` et `visitor` restent `null`.
+
+| Voiture sur la place | `vehicle` | `usual` | `visitor` |
+|---|---|---|---|
+| l'habituelle | son nom | `true` | `null` |
+| une autre | nom enregistré, sinon « Autre véhicule » | `false` | comme `vehicle` |
+| non identifiée (plaque illisible, souvent la nuit) | `null` | `null` | `null` |
+
+- Pour savoir si la voiture habituelle est là : `occupied` et `usual` vrais. `null` veut dire « on ne sait pas ».
+- Le message est renvoyé si la voiture est identifiée plus tard : plaque lisible au matin, ou lue au départ.
+- Home Assistant : le capteur suit la voiture habituelle et passe à « inconnu » si elle n'est pas identifiée.
+- `since` vaut `null` si l'arrivée n'a pas été vue. Il est gardé après un arrêt de moins de 15 minutes, comme l'identité.
 - Le changement est publié une quinzaine de secondes après le mouvement.
 - Ce message est conservé et dit si quelqu'un est chez vous : protéger le broker par un mot de passe.
 

@@ -14,6 +14,12 @@ from yolo_personn.models.plates import Passage, Vehicle
 SCHEMA = 1
 ONLINE, OFFLINE = "online", "offline"
 NAMES = {Category.PERSON: "Personne", Category.ANIMAL: "Animal", Category.VEHICLE: "Véhicule"}
+ANY_CAR = "{{ 'ON' if value_json.occupied else 'OFF' }}"
+# « None » : état inconnu pour Home Assistant
+USUAL_CAR = (
+    "{% if not value_json.occupied %}OFF{% elif value_json.usual is none %}None"
+    "{% else %}{{ 'ON' if value_json.usual else 'OFF' }}{% endif %}"
+)
 ICONS = {Category.PERSON: "mdi:account", Category.ANIMAL: "mdi:paw", Category.VEHICLE: "mdi:car"}
 
 
@@ -99,6 +105,8 @@ class MqttView:
             "name": spot.name,
             "occupied": spot.occupied,
             "since": _iso(spot.since),
+            "vehicle": spot.vehicle,
+            "usual": spot.usual,
             "visitor": spot.visitor,
         }
         return Message(
@@ -106,8 +114,9 @@ class MqttView:
         )
 
     def spot_discovery(
-        self, camera_id: str, camera_name: str, spot_id: str, name: str, enabled: bool
+        self, camera_id: str, camera_name: str, spot_id: str, name: str, enabled: bool, by_plate: bool = False
     ) -> Message:
+        """`by_plate` : le capteur suit la voiture habituelle, « inconnu » si elle n'est pas identifiée."""
         root = self._base.replace("/", "_")
         uid = f"{root}_{camera_id}_spot_{spot_id}"
         topic = f"{self._prefix}/binary_sensor/{uid}/config"
@@ -118,7 +127,7 @@ class MqttView:
             "name": name,
             "unique_id": uid,
             "state_topic": source,
-            "value_template": "{{ 'ON' if value_json.occupied and not value_json.visitor else 'OFF' }}",
+            "value_template": USUAL_CAR if by_plate else ANY_CAR,
             "json_attributes_topic": source,
             "device_class": "occupancy",
             "icon": "mdi:car",

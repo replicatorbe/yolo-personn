@@ -23,6 +23,8 @@ CHANGED = 0.15  # part de la zone qui diffère de l'état calme précédent
 CALM_S = 2.0
 READ_FOR_S = 60.0  # au-delà (nuit), renoncer : une lecture au matin aurait une heure fausse
 READ_EVERY_S = 0.4
+LOOK_EVERY_S = 30.0  # voiture garée à identifier : la lumière change lentement
+LOOKS = 5
 ROTATIONS = {
     90: cv2.ROTATE_90_CLOCKWISE,
     180: cv2.ROTATE_180,
@@ -60,6 +62,8 @@ class PlateAreaCollector:
         self._read_until = float("-inf")
         self._last_read = float("-inf")
         self._readings: list[PlateReading] = []
+        self._looks: list[PlateReading] = []
+        self._looked = float("-inf")
         self._photo: np.ndarray | None = None
         self._photos: dict[str, np.ndarray] = {}
 
@@ -110,6 +114,22 @@ class PlateAreaCollector:
         self._moved = False
         self._calm = thumb  # suit aussi la lumière du jour
         return self._read(crop, ts)
+
+    def look(self, image: np.ndarray, ts: float) -> str | None:
+        """Plaque complète de la voiture garée, sans créer de passage : elle n'arrive pas maintenant."""
+        if ts - self._looked < LOOK_EVERY_S:
+            return None
+        if ts - self._looked > 3 * LOOK_EVERY_S:
+            self._looks = []  # une autre voiture a pu prendre la place
+        self._looked = ts
+        reading = self._reader.read(self._straighten(self._crop(image)))
+        if reading is not None and reading.width >= self._min_width:
+            self._looks = [*self._looks, reading][-LOOKS:]
+        result = vote(self._looks, self._formats)
+        if result is None or not result.complete:
+            return None
+        self._looks = []
+        return result.plate
 
     def _read(self, crop: np.ndarray, ts: float) -> list[Passage]:
         if self._read_until == float("-inf"):

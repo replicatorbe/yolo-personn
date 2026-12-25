@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from dataclasses import replace
 
 import cv2
 import numpy as np
@@ -14,19 +13,19 @@ from yolo_personn.config import CameraConfig
 from yolo_personn.models.alerts import AlertBook
 from yolo_personn.models.domain import Category, Detection, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
-from yolo_personn.models.parking import ParkedPlates, SpotChange, SpotState
+from yolo_personn.models.parking import ParkedPlates, SpotState
 from yolo_personn.models.plates import Passage
 from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.animal_check import AnimalCheck
 from yolo_personn.services.detector import Detector
 from yolo_personn.services.motion import MotionDetector
 from yolo_personn.services.mqtt import Transport
-from yolo_personn.services.parking import SpotWatcher
 from yolo_personn.services.photo_session import PhotoCollector
 from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_area import PlateAreaCollector
 from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.presence import PresenceEngine
+from yolo_personn.services.spot_keeper import SpotKeeper
 from yolo_personn.services.tracker import Track, Tracker
 from yolo_personn.services.video import Frame, VideoSource
 from yolo_personn.views.mqtt_messages import MqttView
@@ -34,8 +33,6 @@ from yolo_personn.views.renderer import render
 
 log = logging.getLogger(__name__)
 HEARTBEAT_S = 1.0  # même sans mouvement, une personne immobile doit rester détectée
-VISITOR_S = 300.0  # entre la plaque lue à l'entrée et la voiture garée
-VISITOR = "Autre véhicule"
 
 
 class CameraController:
@@ -70,12 +67,7 @@ class CameraController:
         self._last: tuple[np.ndarray, list[Detection]] | None = None
         self.present: dict[Category, PresenceEvent] = {}
         self._motion = MotionDetector()
-        self._spots = [SpotWatcher(s) for s in config.spots]
-        self._spot_plates = {s.id: s.plate for s in config.spots}
-        self._parked = parked or ParkedPlates()
-        for plate in self._spot_plates.values():
-            self._parked.expect(plate)
-        self._last_plate: Passage | None = None
+        self._spots = SpotKeeper(config.id, config.spots, parked or ParkedPlates(), repository, record)
         self._animal_check = animal_check if config.check_animals else None
         self._alert_zone = ZoneFilter(config.alert_zone, [])
         self._alertable: dict[Category, str] = {}  # présences entrées dans la zone d'alerte
@@ -183,7 +175,7 @@ class CameraController:
     def _publish_plates(self, passages: list[Passage]) -> None:
         for passage in passages:
             vehicle = identify(passage.plate, self._repository.vehicles())
-            self._last_plate = passage
+            self._spots.passage(passage)
             if self._record:
                 self._repository.add_passage(passage)
                 self._save_plate_photo(passage)
@@ -204,37 +196,13 @@ class CameraController:
         self._save_photos([(sighting, image)])
 
     def _watch_spots(self, image: np.ndarray, ts: float) -> None:
-        for watcher in self._spots:
-            before = watcher.state
-            state = watcher.update(image, ts)
-            if state is not None:
-                if state.occupied:
-                    state = watcher.state = replace(state, visitor=self._visitor(state))
-                else:
-                    self._last_plate = None  # sa plaque, relue en partant, n'annonce pas la voiture suivante
-                usual = state.occupied and state.visitor is None
-                self._parked.set(self._spot_plates[state.spot_id], usual)
-                log.info(
-                    "%s : place %s %s (grain %.3f)",
-                    self._config.id,
-                    state.spot_id,
-                    "occupée" if state.occupied else "vide",
-                    watcher.grain,
-                )
-                if self._record and state.since is not None:
-                    visitor = state.visitor if state.occupied else before and before.visitor
-                    change = SpotChange(self._config.id, visitor or state.name, state.occupied, state.since)
-                    self._repository.add_spot_change(change)
-                self._transport.send(self._view.spot(self._config.id, self._config.name, state))
-
-    def _visitor(self, state: SpotState) -> str | None:
-        last, usual = self._last_plate, self._spot_plates[state.spot_id]
-        if not usual or last is None or state.since is None or state.since - last.seen_at > VISITOR_S:
-            return None
-        if self._parked.usual(last.plate):
-            return None
-        vehicle = identify(last.plate, self._repository.vehicles())
-        return vehicle.name if vehicle else VISITOR
+        changed = self._spots.update(image, ts)
+        if self._spots.unidentified and isinstance(self._plates, PlateAreaCollector):
+            plate = self._plates.look(image, ts)
+            if plate is not None:
+                changed += self._spots.read_on_spot(plate)
+        for state in changed:
+            self._transport.send(self._view.spot(self._config.id, self._config.name, state))
 
     def _alert(self, image: np.ndarray, tracks: list[Track], ts: float) -> None:
         height, width = image.shape[:2]
@@ -250,7 +218,7 @@ class CameraController:
 
     @property
     def spots(self) -> list[SpotState]:
-        return [w.state for w in self._spots if w.state is not None]
+        return self._spots.states
 
     def _save_photos(self, photos: list[tuple[Sighting, np.ndarray]]) -> None:
         if not self._record:

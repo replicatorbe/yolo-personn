@@ -113,7 +113,9 @@ class App:
             for c in config.cameras
         ]
         self._discovery += [
-            view.spot_discovery(c.id, c.name, s.id, s.name, config.mqtt.discovery.enabled and c.enabled)
+            view.spot_discovery(
+                c.id, c.name, s.id, s.name, config.mqtt.discovery.enabled and c.enabled, bool(s.plate)
+            )
             for c in config.cameras
             for s in c.spots
         ]

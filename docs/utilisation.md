@@ -79,6 +79,10 @@ Le sol (gravier, pavés) a du grain, une carrosserie est lisse. `spots` mesure c
 `plate` indique la voiture habituelle de la place. Garée, elle n'est plus comptée comme un passage quand une autre voiture
 la masque puis la découvre ; son départ reste lu. Allumer ses phares ne compte pas non plus comme une arrivée.
 
+Avec `plate`, la place nomme la voiture d'après la plaque lue à l'arrivée : la voiture habituelle, un autre véhicule, ou
+« Véhicule non identifié » si rien n'a pu être lu. Le nom est corrigé, historique compris, dès que la plaque est lue : au
+départ, ou sur place avec `plate_area` si la caméra n'a qu'une seule place.
+
 1. Prendre une caméra fixe. Poser `box` sur le capot ou le toit de la voiture garée, sans vitre ni bord de carrosserie.
 2. Lancer l'application : le journal indique `place … occupée (grain 0.012)`, puis la valeur place vide.
 3. Mettre `threshold` entre les deux. Si la caméra passe en noir et blanc la nuit, faire de même pour

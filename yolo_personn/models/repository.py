@@ -11,7 +11,7 @@ from pathlib import Path
 
 from yolo_personn.models.domain import Category, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
-from yolo_personn.models.parking import SpotChange
+from yolo_personn.models.parking import SpotChange, SpotState
 from yolo_personn.models.plates import Passage, Vehicle, compatible, contains
 
 SCHEMA = """
@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS spot_changes (
     camera_id TEXT NOT NULL, name TEXT NOT NULL, occupied INTEGER NOT NULL, at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS spot_changes_at ON spot_changes (at);
+CREATE TABLE IF NOT EXISTS spot_states (
+    camera_id TEXT NOT NULL, spot_id TEXT NOT NULL, occupied INTEGER NOT NULL, since REAL,
+    vehicle TEXT, usual INTEGER, seen REAL NOT NULL, PRIMARY KEY (camera_id, spot_id)
+);
 CREATE TABLE IF NOT EXISTS zones (camera_id TEXT PRIMARY KEY, polygons TEXT NOT NULL);
 """
 
@@ -66,6 +70,17 @@ class Visit:
     confidence: float | None
     until: float
     vehicle: Vehicle | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SavedSpot:
+    """Dernier état connu d'une place, pour reprendre après un arrêt."""
+
+    occupied: bool
+    since: float | None
+    vehicle: str | None
+    usual: bool | None
+    seen: float
 
 
 def identify(plate: str, vehicles: list[Vehicle]) -> Vehicle | None:
@@ -154,6 +169,28 @@ class Repository:
                 values.append(value)
         rows = self._read(sql + " ORDER BY at", values)
         return [SpotChange(camera, name, bool(occupied), at) for camera, name, occupied, at in rows]
+
+    def rename_arrival(self, camera_id: str, at: float, old: str, new: str) -> None:
+        """Véhicule identifié après son arrivée."""
+        self._write(
+            "UPDATE spot_changes SET name = ? WHERE camera_id = ? AND at = ? AND name = ? AND occupied = 1",
+            (new, camera_id, at, old),
+        )
+
+    def save_spot(self, camera_id: str, s: SpotState, seen: float) -> None:
+        self._write(
+            "INSERT OR REPLACE INTO spot_states VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (camera_id, s.spot_id, s.occupied, s.since, s.vehicle, s.usual, seen),
+        )
+
+    def spot(self, camera_id: str, spot_id: str) -> SavedSpot | None:
+        columns = "occupied, since, vehicle, usual, seen"
+        sql = f"SELECT {columns} FROM spot_states WHERE camera_id = ? AND spot_id = ?"
+        rows = self._read(sql, (camera_id, spot_id))
+        if not rows:
+            return None
+        occupied, since, vehicle, usual, seen = rows[0]
+        return SavedSpot(bool(occupied), since, vehicle, None if usual is None else bool(usual), seen)
 
     def photo(self, sighting_id: str) -> str | None:
         rows = self._read("SELECT photo FROM sightings WHERE id = ?", (sighting_id,))
