@@ -91,10 +91,10 @@ class SpotKeeper:
     ) -> SpotState:
         self._log(spot, "occupée" if state.occupied else "vide", f"grain {watcher.grain:.3f}")
         label = state.name
+        if before is None:
+            state = self._resumed(state, ts)
         if state.occupied:
-            if before is None:
-                state = self._resumed(state, ts)
-            elif plate := self._arrival(spot, state):
+            if before is not None and (plate := self._arrival(spot, state)):
                 state = self._with_plate(spot, state, plate)
             label = state.label
         elif before is not None:
@@ -170,7 +170,7 @@ class SpotKeeper:
 
     def _resumed(self, state: SpotState, ts: float) -> SpotState:
         saved = self._repository.spot(self._camera_id, state.spot_id) if self._record else None
-        if saved is None or not saved.occupied or ts - saved.seen > RESUME_S:
+        if saved is None or saved.occupied != state.occupied or ts - saved.seen > RESUME_S:
             return state
         return replace(state, since=saved.since, vehicle=saved.vehicle, usual=saved.usual)
 

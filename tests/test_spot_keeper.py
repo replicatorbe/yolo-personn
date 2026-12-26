@@ -215,3 +215,10 @@ def test_car_is_home_away_or_unknown():
     assert car(Story().show(GRAVEL, 60).read(USUAL).show(CAR, 60)) == "home"
     assert car(Story().show(GRAVEL, 60).read(STRANGER).show(CAR, 60)) == "away"
     assert car(Story().show(GRAVEL, 60).show(CAR, 60)) == "unknown"
+
+
+def test_departure_time_survives_a_short_restart():
+    first = Story().show(GRAVEL, 60).read(USUAL).show(CAR, 200).show(GRAVEL, 200)
+    again = Story(first.repository, start=first.ts + 60).show(GRAVEL, 30)
+    assert again.keeper.states[0].since == first.keeper.states[0].since == 1260
+    assert len(again.history) == 2 and again.keeper.take_movements() == []
