@@ -124,6 +124,10 @@ UV_TORCH_BACKEND=cpu uv pip install -e ".[plates,intel]"
 
 Sur un Mac ou avec une carte NVIDIA, `uv sync` suffit et OpenVINO est inutile.
 
+Dans un conteneur Proxmox (LXC), ne pas limiter le nombre de cœurs mais le temps de calcul : par exemple `cores: 4` et
+`cpulimit: 2` sur un processeur de 4 cœurs. Avec `cores: 2`, les cœurs attribués changent à chaque démarrage, et OpenVINO
+plante quand leurs numéros ne se suivent pas.
+
 Pour démarrer avec le serveur, adapter [deploy/yolo-personn.service](../deploy/yolo-personn.service), puis :
 
 ```bash

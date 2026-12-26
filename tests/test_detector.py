@@ -1,10 +1,11 @@
 import os
+import subprocess
 import sys
 
 from helpers import det
 
 from yolo_personn.models.domain import Category
-from yolo_personn.services.detector import LABELS, merge_duplicates, openvino_model
+from yolo_personn.services.detector import LABELS, YoloDetector, merge_duplicates, openvino_model
 from yolo_personn.views.labels import label_fr
 
 CAR = Category.VEHICLE
@@ -47,3 +48,21 @@ def test_openvino_model_is_prepared_again_only_when_the_model_changes(tmp_path, 
     os.utime(model, (later, later))
     openvino_model(model)
     assert len(exports) == 2
+
+
+def test_openvino_crash_falls_back_to_pytorch(monkeypatch, caplog):
+    class Yolo:
+        names = {0: "person"}
+
+        def __init__(self, path, task=None):
+            assert path == "models/m.pt"
+
+    def crash(command, **options):
+        raise subprocess.CalledProcessError(-11, command)
+
+    monkeypatch.setattr("ultralytics.YOLO", Yolo)
+    monkeypatch.setattr("yolo_personn.services.detector.find_spec", lambda name: True)
+    monkeypatch.setattr("yolo_personn.services.detector.subprocess.run", crash)
+    with caplog.at_level("INFO"):
+        YoloDetector("models/m.pt", "cpu")
+    assert "PyTorch prend le relais" in caplog.text and "chargé sur cpu" in caplog.text

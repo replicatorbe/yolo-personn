@@ -37,7 +37,7 @@ L'application choisit seule le moteur le plus rapide de l'ordinateur (`device: a
 | PC avec carte NVIDIA | carte graphique (CUDA) | `uv sync` |
 | Serveur Intel sans carte graphique | processeur (OpenVINO) | voir [Serveur sans carte graphique](docs/utilisation.md#serveur-sans-carte-graphique) |
 
-Exemple mesuré : 8 caméras sur un Intel i3-9300, dans un conteneur de 2 cœurs, occupent environ un cœur et 1,3 Go de mémoire.
+Exemple mesuré : 8 caméras sur un Intel i3-9300, dans un conteneur limité à 2 cœurs, occupent environ un cœur et 1,3 Go de mémoire.
 
 Puis préparer les réglages :
 

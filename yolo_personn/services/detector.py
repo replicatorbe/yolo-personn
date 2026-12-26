@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 import sys
 import threading
 from importlib.util import find_spec
@@ -65,6 +66,12 @@ def openvino_model(model: Path) -> Path:
     return ready
 
 
+def check_openvino() -> None:
+    """Essai dans un processus à part : dans certains conteneurs, OpenVINO plante sans erreur à attraper."""
+    code = "import openvino; openvino.Core().available_devices"
+    subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, timeout=60)
+
+
 class YoloDetector:
     """Un seul modèle partagé par toutes les caméras, protégé par un verrou."""
 
@@ -83,6 +90,7 @@ class YoloDetector:
             raise ValueError(f"le modèle {model} ne connaît aucune classe utile")
         if self._device == "cpu" and find_spec("openvino"):
             try:
+                check_openvino()
                 fast = YOLO(str(openvino_model(Path(model))), task="detect")
                 fast.predict(np.zeros((360, 640, 3), np.uint8), device="cpu", imgsz=imgsz, verbose=False)
                 self._model, engine = fast, "openvino"
