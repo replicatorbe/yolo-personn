@@ -147,11 +147,23 @@ def test_statue_is_ignored_but_not_a_person_in_front_of_it():
 
 
 def test_home_assistant_entities():
-    messages = house_discovery(VIEW, [("cam", "a", "Voiture")], True, gate=True, spots=True, photo=True)
+    wanted = {
+        "gate": True,
+        "spots": True,
+        "photo": True,
+        "street": True,
+        "objects": [("cam", "r", "Remorque")],
+    }
+    messages = house_discovery(VIEW, [("cam", "a", "Voiture")], True, **wanted)
     configs = {m.topic.split("/")[2]: json.loads(m.payload) for m in messages}
-    assert len(configs) == 7 and all(m.retain for m in messages)
+    assert len(configs) == 9 and all(m.retain for m in messages)
     assert {c["device"]["name"] for c in configs.values()} == {"Maison"}
     assert configs["base_house_alert_photo"]["image_topic"] == VIEW.alert_photo(b"").topic
+    street = Template(configs["base_house_street"]["value_template"])
+    assert street.render(value_json={"street": True, "property": False}) == "ON"
+    trailer = VIEW.object(SpotState("r", "Remorque", True, None))
+    assert configs["base_house_object_r"]["state_topic"] == trailer.topic == "base/house/object/r"
+    assert json.loads(trailer.payload)["state"] == "home" and trailer.retain
     car = configs["base_house_car_a"]
     states = []
     for occupied, usual in ((True, True), (False, None), (True, False), (True, None)):
@@ -159,7 +171,7 @@ def test_home_assistant_entities():
         assert message.topic == car["state_topic"] and message.retain
         states.append(Template(car["value_template"]).render(value_json=json.loads(message.payload)))
     assert states == ["ON", "OFF", "OFF", "None"]
-    removed = house_discovery(VIEW, [("cam", "a", "Voiture")], False, gate=True, spots=True, photo=True)
+    removed = house_discovery(VIEW, [("cam", "a", "Voiture")], False, **wanted)
     assert [m.topic for m in removed] == [m.topic for m in messages]
     assert {m.payload for m in removed} == {""}
 

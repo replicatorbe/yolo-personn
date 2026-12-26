@@ -39,6 +39,9 @@ class HouseReporter:
         if spot.by_plate:
             self._transport.send(self._view.car(spot))
 
+    def object(self, state: SpotState) -> None:
+        self._transport.send(self._view.object(state))
+
     def movement(self, movement: Movement) -> None:
         self._transport.send(self._view.movement(movement))
 

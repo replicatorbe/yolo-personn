@@ -22,6 +22,7 @@ from yolo_personn.services.detector import Detector
 from yolo_personn.services.house_reporter import HouseReporter
 from yolo_personn.services.motion import MotionDetector
 from yolo_personn.services.mqtt import Transport
+from yolo_personn.services.object_watch import ObjectWatcher
 from yolo_personn.services.photo_session import PhotoCollector
 from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_area import PlateAreaCollector
@@ -72,6 +73,7 @@ class CameraController:
         self.present: dict[Category, PresenceEvent] = {}
         self._motion = MotionDetector()
         self._spots = SpotKeeper(config.id, config.spots, parked or ParkedPlates(), repository, record)
+        self._objects = [ObjectWatcher(config.id, o, repository, record) for o in config.objects]
         self._animal_check = animal_check if config.check_animals else None
         self._places = PlaceFinder(config.property_zone, config.gate_zone)
         self._gate = GateWatch(config.gate_wait_s)
@@ -223,6 +225,10 @@ class CameraController:
         for state in changed:
             self._transport.send(self._view.spot(self._config.id, self._config.name, state))
             self._house.car(state)
+        for watcher in self._objects:
+            found = watcher.update(image, ts)
+            if found is not None:
+                self._house.object(found)
         for movement in self._spots.take_movements():
             self._house.movement(movement)
 

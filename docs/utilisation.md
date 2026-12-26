@@ -108,6 +108,20 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 - `decor` liste les objets fixes, comme une statue, pris pour des personnes. Une détection entièrement dans ce cadre est
   ignorée ; une personne devant l'objet dépasse du cadre et reste vue. À refaire si la caméra tourne.
 
+## Suivre un objet : une remorque
+
+`objects` dit si un objet connu est à sa place, même si son chargement change. Dans la configuration de la caméra :
+
+- `references` : quelques images entières de cette caméra avec l'objet, de jour, de nuit et en plein soleil, à garder dans
+  `data/`, jamais dans le dépôt.
+- `parts` : au moins trois parties fixes et rigides (timon, barres, garde-boue), `[gauche, haut, droite, bas]` en fractions
+  de l'image. Pas le contenu.
+- `landmark` : un morceau de décor qui ne bouge jamais, comme un mur. S'il n'est pas reconnu, rien n'est conclu.
+- `reach` : décalage admis au retour de l'objet, 0.08 par défaut.
+
+Un départ est confirmé en deux à trois minutes, un retour en moins d'une. Le journal note la ressemblance : présent à partir
+de 0.60, absent jusqu'à 0.50.
+
 ## Chez soi, au portail, dans la rue
 
 `property_zone` et `gate_zone` sont des listes de polygones, en fractions de l'image. Ce sont les pieds, c'est-à-dire le bas

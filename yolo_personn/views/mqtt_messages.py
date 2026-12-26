@@ -119,6 +119,10 @@ class MqttView:
             f"car/{spot.spot_id}", True, name=spot.name, state=spot.car, since=_iso(spot.since)
         )
 
+    def object(self, o: SpotState) -> Message:
+        state = "home" if o.occupied else "away"
+        return self._house(f"object/{o.spot_id}", True, name=o.name, state=state, since=_iso(o.since))
+
     def movement(self, m: Movement) -> Message:
         """Sans la plaque ; jamais conservé."""
         return self._house(

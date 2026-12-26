@@ -16,6 +16,7 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 | `yolo-personn/alert/photo` | image JPEG de l'alerte, si `mqtt.alert_photo` | non |
 | `yolo-personn/house/person` | JSON : où des personnes sont vues | oui |
 | `yolo-personn/house/car/<place>` | JSON : voiture habituelle présente ou non | oui |
+| `yolo-personn/house/object/<objet>` | JSON : objet suivi (remorque…) à sa place ou non | oui |
 | `yolo-personn/house/surveillance` | JSON : toutes les caméras répondent-elles | oui |
 | `yolo-personn/house/movement` | JSON d'une arrivée ou d'un départ de véhicule | non |
 | `yolo-personn/house/gate` | JSON : quelqu'un attend au portail | non |
@@ -68,6 +69,15 @@ Un seul sujet par question, toutes caméras réunies.
 
 - `home` : identifiée sur sa place. `away` : place vide, ou prise par un autre véhicule. `unknown` : une voiture est là, mais
   sa plaque n'a pas été lue.
+
+`house/object/<objet>`, un objet suivi comme une remorque est-il à sa place :
+
+```json
+{"schema": 1, "name": "Remorque", "state": "home", "since": null}
+```
+
+- `home` ou `away`. Dans le doute (nuit noire, objectif bouché, quelqu'un devant), l'état précédent est gardé.
+- `since` vaut `null` tant qu'aucun changement n'a été vu.
 
 `house/movement`, une fois par arrivée ou départ sur une place :
 
@@ -193,8 +203,9 @@ Un appareil « Maison » réunit l'essentiel :
 
 | Entité | État |
 |---|---|
-| Personne sur la propriété, Personne au portail | présence |
+| Personne sur la propriété, Personne au portail, Personne dans la rue | présence |
 | Une par voiture suivie | présente, absente, ou inconnu |
+| Une par objet suivi | présent ou absent |
 | Surveillance complète | connectée si toutes les caméras répondent |
 | Quelqu'un attend au portail | événement `waiting` |
 | Arrivée ou départ | événement `arrival` ou `departure` |

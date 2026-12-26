@@ -21,8 +21,13 @@ def house_discovery(
     gate: bool = False,
     spots: bool = False,
     photo: bool = False,
+    street: bool = False,
+    objects: Iterable[tuple[str, str, str]] = (),
 ) -> list[Message]:
-    """`cars` : caméra, place et nom de chaque voiture suivie. Un contenu vide supprime l'entité."""
+    """`cars`, `objects` : caméra, identifiant et nom de chaque voiture ou objet suivi.
+
+    Un contenu vide supprime l'entité.
+    """
     root = view.base.replace("/", "_")
     house = f"{view.base}/house"
 
@@ -69,6 +74,15 @@ def house_discovery(
             icon="mdi:gate",
         ),
         sensor(
+            "street",
+            street,
+            "Personne dans la rue",
+            person,
+            "street",
+            device_class="occupancy",
+            icon="mdi:walk",
+        ),
+        sensor(
             "surveillance",
             True,
             "Surveillance complète",
@@ -105,16 +119,17 @@ def house_discovery(
         *(
             entity(
                 "binary_sensor",
-                f"car_{spot}",
+                f"{kind}_{key}",
                 True,
                 name,
-                f"{house}/car/{spot}",
+                f"{house}/{kind}/{key}",
                 camera,
                 value_template=CAR,
-                json_attributes_topic=f"{house}/car/{spot}",
+                json_attributes_topic=f"{house}/{kind}/{key}",
                 device_class="presence",
-                icon="mdi:car",
+                icon=icon,
             )
-            for camera, spot, name in cars
+            for kind, icon, followed in (("car", "mdi:car", cars), ("object", "mdi:truck-trailer", objects))
+            for camera, key, name in followed
         ),
     ]

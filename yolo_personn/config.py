@@ -151,6 +151,24 @@ class SpotConfig(Model):
         return self
 
 
+class ObjectConfig(Model):
+    """Objet connu à surveiller, une remorque par exemple : à sa place ou non."""
+
+    id: str = Field(pattern=r"^[a-z0-9_-]+$")
+    name: str
+    references: list[Path] = Field(min_length=1)  # images de la caméra avec l'objet : jour, nuit, soleil
+    # parties fixes et rigides, jamais le contenu
+    parts: list[tuple[Fraction, Fraction, Fraction, Fraction]] = Field(min_length=3)
+    landmark: tuple[Fraction, Fraction, Fraction, Fraction]  # décor fixe : prouve que l'image est exploitable
+    reach: float = Field(0.08, ge=0, le=0.3)  # décalage admis, en fraction de l'image
+
+    @model_validator(mode="after")
+    def _ordered(self) -> ObjectConfig:
+        for box in (*self.parts, self.landmark):
+            _check_box(box)
+        return self
+
+
 class AlertConfig(Model):
     id: str = Field(pattern=r"^[a-z0-9_-]+$")
     name: str
@@ -196,6 +214,7 @@ class CameraConfig(CameraSettings):
     plates: bool = False
     plate_area: PlateAreaConfig | None = None
     spots: list[SpotConfig] = []
+    objects: list[ObjectConfig] = []
     zones: ZonesConfig = ZonesConfig()
     # polygones ; sans aucun, la caméra ne voit que la propriété, sinon le reste de l'image est la rue
     property_zone: Polygons = []
@@ -253,8 +272,12 @@ class Config(Model):
         cars = [s.id for c in self.cameras for s in c.spots if s.plate]
         if len(cars) != len(set(cars)):
             raise ValueError("deux voitures suivies ont le même identifiant de place")
-        if any(len({s.id for s in c.spots}) != len(c.spots) for c in self.cameras):
-            raise ValueError("deux places d'une caméra ont le même identifiant")
+        places = [[p.id for p in (*c.spots, *c.objects)] for c in self.cameras]
+        if any(len(set(p)) != len(p) for p in places):
+            raise ValueError("deux places ou objets d'une caméra ont le même identifiant")
+        objects = [o.id for c in self.cameras for o in c.objects]
+        if len(set(objects)) != len(objects):
+            raise ValueError("deux objets ont le même identifiant")
         if len({a.id for a in self.alerts}) != len(self.alerts):
             raise ValueError("deux alertes ont le même identifiant")
         if any(set(a.cameras) - set(ids) for a in self.alerts):

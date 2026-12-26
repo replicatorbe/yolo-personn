@@ -131,7 +131,9 @@ class App:
             [(c.id, s.id, s.name) for c in cameras for s in c.spots if s.plate],
             config.mqtt.discovery.enabled,
             gate=any(c.gate_zone for c in cameras),
+            street=any(c.gate_zone or c.property_zone for c in cameras),
             spots=any(c.spots for c in cameras),
+            objects=[(c.id, o.id, o.name) for c in cameras for o in c.objects],
             photo=config.mqtt.alert_photo and bool(config.alerts),
         )
         self._dry_run = dry_run

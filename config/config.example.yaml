@@ -95,6 +95,12 @@ cameras:
       rotate: 90            # sens horaire, pour remettre la plaque à l'horizontale : 0, 90, 180, 270
       squeeze: 0.6          # largeur gardée après rotation, si la vue plongeante étire la plaque ; 1 : aucune
     url: rtsp://${NVR_USER}:${NVR_PASSWORD}@${NVR_HOST}:554/cam/realmonitor?channel=4&subtype=0
+    # objects:              # objet connu, à sa place ou non : réglage dans docs/utilisation.md
+    #   - id: remorque
+    #     name: Remorque
+    #     references: [data/objets/remorque/jour.jpg, data/objets/remorque/nuit.jpg]
+    #     parts: [[0.5, 0.5, 0.6, 0.6], [0.7, 0.4, 0.9, 0.5], [0.9, 0.4, 0.95, 0.7]]
+    #     landmark: [0.7, 0.0, 1.0, 0.15]
     spots:                  # places de parking : occupée ou vide, réglage dans docs/utilisation.md
       - id: place1
         name: Voiture de Maman
