@@ -65,10 +65,9 @@ def test_controller_saves_one_photo_and_one_event(tmp_path):
     repository, store = Repository(":memory:"), PhotoStore(tmp_path)
     config = CameraConfig(id="cam", name="Cam", url="x", photos=["vehicle"])
     # une image toutes les 0,25 s, puis plus rien pendant 30 s
-    frames = [Frame(IMAGE, 1000 + i * 0.25) for i in range(60)] + [Frame(IMAGE, 1045)]
+    frames = [Frame(IMAGE.copy(), 1000 + i * 0.25) for i in range(60)] + [Frame(IMAGE.copy(), 1045)]
     noise = np.random.default_rng(0)
-    for frame in frames:
-        frame.image = IMAGE.copy()
+    for frame in frames[:60]:
         frame.image[:20, :20] = noise.integers(0, 255)
     CameraController(
         config, ListSource(frames), DrivingCar(), FakeTransport(), MqttView("b"), repository, store=store

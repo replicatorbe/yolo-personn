@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Protocol
 
@@ -50,6 +52,19 @@ def pick_device(requested: str) -> str:
     return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
+def openvino_model(model: Path) -> Path:
+    """Version du modèle pour processeur Intel, préparée une seule fois à côté de l'original."""
+    from ultralytics import YOLO
+
+    ready = model.with_name(f"{model.stem}_openvino_model")
+    description = ready / f"{model.stem}.xml"
+    if not description.exists() or description.stat().st_mtime < model.stat().st_mtime:
+        log.info("préparation de %s pour OpenVINO", model.name)
+        sys.modules.setdefault("openvino_telemetry", None)  # aucune statistique d'usage envoyée
+        YOLO(str(model)).export(format="openvino", dynamic=True, verbose=False)
+    return ready
+
+
 class YoloDetector:
     """Un seul modèle partagé par toutes les caméras, protégé par un verrou."""
 
@@ -60,13 +75,20 @@ class YoloDetector:
         events.enabled = False  # aucune statistique d'usage envoyée
         Path(model).parent.mkdir(parents=True, exist_ok=True)
         self._model = YOLO(model)
-        self._device = pick_device(device)
+        self._device = engine = pick_device(device)
         self._imgsz = imgsz
         self._lock = threading.Lock()
         self._classes = [i for i, name in self._model.names.items() if name in LABELS]
         if not self._classes:
             raise ValueError(f"le modèle {model} ne connaît aucune classe utile")
-        log.info("modèle %s chargé sur %s", Path(model).name, self._device)
+        if self._device == "cpu" and find_spec("openvino"):
+            try:
+                fast = YOLO(str(openvino_model(Path(model))), task="detect")
+                fast.predict(np.zeros((360, 640, 3), np.uint8), device="cpu", imgsz=imgsz, verbose=False)
+                self._model, engine = fast, "openvino"
+            except Exception as exc:  # plus lent sans lui, mais la surveillance continue
+                log.warning("OpenVINO inutilisable (%s), PyTorch prend le relais", type(exc).__name__)
+        log.info("modèle %s chargé sur %s", Path(model).name, engine)
 
     def detect(self, image: np.ndarray, min_confidence: float) -> list[Detection]:
         with self._lock:

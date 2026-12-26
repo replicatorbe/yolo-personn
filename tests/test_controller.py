@@ -10,7 +10,7 @@ from yolo_personn.models.alerts import AlertBook, AlertRule
 from yolo_personn.models.domain import Category
 from yolo_personn.models.plates import Passage, Vehicle
 from yolo_personn.models.repository import Repository
-from yolo_personn.services.motion import MotionDetector
+from yolo_personn.services.motion import SIZE, MotionDetector
 from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.video import FileSource, Frame, LiveSource
 from yolo_personn.views.mqtt_messages import MqttView
@@ -99,15 +99,19 @@ def test_lost_stream_is_announced_and_an_error_does_not_stop_the_loop():
     assert "ON" in transport.on("person/state")
 
 
+def luma(image):
+    return Frame(image, 0).luma(SIZE)
+
+
 def test_motion_and_scene_change():
     motion = MotionDetector()
-    motion.update(BLACK)
-    assert not motion.update(BLACK).moving
+    motion.update(luma(BLACK))
+    assert not motion.update(luma(BLACK)).moving
     walker = BLACK.copy()
     walker[300:380, 300:330] = 200
-    result = motion.update(walker)
+    result = motion.update(luma(walker))
     assert result.moving and not result.scene_changed
-    assert motion.update(np.full_like(BLACK, 200)).scene_changed
+    assert motion.update(luma(np.full_like(BLACK, 200))).scene_changed
 
 
 def test_file_source_samples_at_requested_rate(tmp_path):
@@ -169,14 +173,14 @@ def test_turning_camera_is_not_confused_with_a_passing_object():
     noise = np.random.default_rng(1).integers(0, 255, (36, 44, 3), np.uint8)
     scene = cv2.resize(noise, (704, 576), interpolation=cv2.INTER_CUBIC)
     motion = MotionDetector()
-    motion.update(scene)
-    assert motion.update(np.roll(scene, 20, axis=1)).scene_changed
+    motion.update(luma(scene))
+    assert motion.update(luma(np.roll(scene, 20, axis=1))).scene_changed
 
     motion = MotionDetector()
     for x in (50, 90, 130):
         image = scene.copy()
         image[200:450, x : x + 250] = scene[50:300, 300:550]
-        assert not motion.update(image).scene_changed
+        assert not motion.update(luma(image)).scene_changed
 
 
 def test_alert_is_sent_once_and_not_retained():

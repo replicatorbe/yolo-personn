@@ -6,7 +6,6 @@ import logging
 import threading
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
 from typing import Protocol
 
 import av
@@ -15,12 +14,37 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 TIMEOUT_S = 10.0
+PLANAR = ("yuv420p", "yuvj420p")  # la luminosité y est un plan à part
+FULL_RANGE = 2  # sinon la luminosité va de 16 à 235
 
 
-@dataclass(slots=True)
 class Frame:
-    image: np.ndarray
-    ts: float  # secondes epoch
+    """Image et son heure. Celle d'un flux n'est convertie en couleurs que si quelqu'un la demande."""
+
+    __slots__ = ("_image", "_picture", "ts")
+
+    def __init__(self, image: np.ndarray | None, ts: float, picture: av.VideoFrame | None = None):
+        self._image = image
+        self._picture = picture
+        self.ts = ts  # secondes epoch
+
+    @property
+    def image(self) -> np.ndarray:
+        if self._image is None:
+            self._image, self._picture = self._picture.to_ndarray(format="bgr24"), None
+        return self._image
+
+    def luma(self, size: tuple[int, int]) -> np.ndarray:
+        """Luminosité réduite, lue directement dans le flux : bien moins de calcul que les couleurs."""
+        picture = self._picture
+        if picture is None or picture.format.name not in PLANAR:
+            small = cv2.resize(self.image, size, interpolation=cv2.INTER_AREA)
+            return cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        plane = picture.planes[0]
+        pixels = np.frombuffer(plane, np.uint8).reshape(plane.height, plane.line_size)[:, : plane.width]
+        small = cv2.resize(pixels, size, interpolation=cv2.INTER_AREA)
+        full = picture.format.name == "yuvj420p" or picture.color_range == FULL_RANGE
+        return small if full else cv2.convertScaleAbs(cv2.subtract(small, 16), alpha=255 / 219)
 
 
 class VideoSource(Protocol):
@@ -87,14 +111,13 @@ class LiveSource:
         for picture in container.decode(stream):
             if self._stop.is_set():
                 return
-            # tout est décodé, mais seules les images utiles sont converties
+            # tout est décodé, mais seules les images utiles sont gardées
             now = time.monotonic()
             if now - last < self._period / 2:
                 continue
             last = now
-            image = picture.to_ndarray(format="bgr24")
             with self._cond:
-                self._latest = Frame(image, time.time())
+                self._latest = Frame(None, time.time(), picture)
                 self._online = True
                 self._cond.notify_all()
 

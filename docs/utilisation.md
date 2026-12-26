@@ -108,6 +108,15 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 - `decor` liste les objets fixes, comme une statue, pris pour des personnes. Une détection entièrement dans ce cadre est
   ignorée ; une personne devant l'objet dépasse du cadre et reste vue. À refaire si la caméra tourne.
 
+## Serveur sans carte graphique
+
+Sur un processeur Intel, `uv sync --extra plates --extra intel` installe OpenVINO. Avec `device: auto`, il est alors utilisé
+tout seul : le modèle est converti au premier lancement et le journal annonce « chargé sur openvino ». Sans lui, PyTorch
+fait le même travail, plus lentement. Sur un Mac ou avec une carte NVIDIA, cette option est inutile.
+
+L'essentiel du reste est le décodage des vidéos : baisser la cadence ou la définition dans la caméra allège plus que tout
+réglage de l'application.
+
 ## Véhicules de la rue
 
 `traffic: {approaching: up}` sur une caméra qui voit la rue annonce chaque véhicule qui passe, avec son sens, son type et sa

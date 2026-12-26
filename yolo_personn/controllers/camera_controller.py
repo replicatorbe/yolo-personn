@@ -21,7 +21,7 @@ from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.animal_check import AnimalCheck
 from yolo_personn.services.detector import Detector
 from yolo_personn.services.house_reporter import HouseReporter
-from yolo_personn.services.motion import MotionDetector
+from yolo_personn.services.motion import SIZE, MotionDetector
 from yolo_personn.services.mqtt import Transport
 from yolo_personn.services.object_watch import ObjectWatcher
 from yolo_personn.services.photo_session import PhotoCollector
@@ -132,7 +132,7 @@ class CameraController:
 
     def process(self, frame: Frame) -> None:
         self.frames += 1
-        motion = self._motion.update(frame.image)
+        motion = self._motion.update(frame.luma(SIZE))
         if motion.scene_changed:
             self._tracker.reset_scene()
             if self._plates is not None:

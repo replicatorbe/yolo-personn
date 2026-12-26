@@ -40,9 +40,9 @@ class MotionDetector:
     def __init__(self) -> None:
         self._previous: np.ndarray | None = None
 
-    def update(self, image: np.ndarray) -> Motion:
-        gray = cv2.cvtColor(cv2.resize(image, SIZE, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
-        gray = cv2.GaussianBlur(gray, (3, 3), 0)
+    def update(self, luma: np.ndarray) -> Motion:
+        """Compare la luminosité, à la taille SIZE, à celle de l'image précédente."""
+        gray = cv2.GaussianBlur(luma, (3, 3), 0)
         previous, self._previous = self._previous, gray
         if previous is None:
             return Motion(True, False)

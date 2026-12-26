@@ -1,7 +1,10 @@
+import os
+import sys
+
 from helpers import det
 
 from yolo_personn.models.domain import Category
-from yolo_personn.services.detector import LABELS, merge_duplicates
+from yolo_personn.services.detector import LABELS, merge_duplicates, openvino_model
 from yolo_personn.views.labels import label_fr
 
 CAR = Category.VEHICLE
@@ -21,3 +24,26 @@ def test_species_is_not_kept_but_vehicles_stay_precise():
     assert {label for category, label in LABELS.values() if category is Category.ANIMAL} == {"animal"}
     assert LABELS["truck"] == (CAR, "truck")
     assert (label_fr("cat"), label_fr("cow"), label_fr("truck")) == ("animal", "animal", "camion")
+
+
+def test_openvino_model_is_prepared_again_only_when_the_model_changes(tmp_path, monkeypatch):
+    model, exports = tmp_path / "m.pt", []
+    model.write_bytes(b"")
+
+    class Yolo:
+        def __init__(self, path):
+            self.path = path
+
+        def export(self, **options):
+            exports.append(self.path)
+            (tmp_path / "m_openvino_model").mkdir(exist_ok=True)
+            (tmp_path / "m_openvino_model" / "m.xml").write_text("")
+
+    monkeypatch.setitem(sys.modules, "openvino_telemetry", None)
+    monkeypatch.setattr("ultralytics.YOLO", Yolo)
+    assert openvino_model(model) == openvino_model(model) == tmp_path / "m_openvino_model"
+    assert len(exports) == 1
+    later = model.stat().st_mtime + 60
+    os.utime(model, (later, later))
+    openvino_model(model)
+    assert len(exports) == 2
