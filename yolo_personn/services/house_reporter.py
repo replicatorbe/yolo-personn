@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterable
 
+from yolo_personn.models.gate_stay import GateVehicle
 from yolo_personn.models.house import House, HouseState, Place
 from yolo_personn.models.parking import Movement, SpotState
 from yolo_personn.models.traffic import StreetPass
@@ -46,6 +47,12 @@ class HouseReporter:
 
     def movement(self, movement: Movement) -> None:
         self._transport.send(self._view.movement(movement))
+
+    def gate_vehicle(self, vehicle: GateVehicle | None, photo: bytes | None) -> None:
+        if photo is not None:  # avant l'état : une notification peut alors la montrer
+            self._transport.send(self._view.gate_photo(photo))
+        for message in self._view.gate_vehicle(vehicle):
+            self._transport.send(message)
 
     def street_pass(self, street_pass: StreetPass) -> None:
         self._transport.send(self._view.street_pass(street_pass))

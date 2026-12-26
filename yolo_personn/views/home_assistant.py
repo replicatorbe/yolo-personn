@@ -24,8 +24,11 @@ def house_discovery(
     street: bool = False,
     objects: Iterable[tuple[str, str, str]] = (),
     traffic: bool = False,
+    gate_vehicle: str = "",
+    gate_photo: bool = False,
 ) -> list[Message]:
-    """`cars`, `objects` : caméra, identifiant et nom de chaque voiture ou objet suivi.
+    """`cars`, `objects` : caméra, identifiant et nom de chaque voiture ou objet suivi ;
+    `gate_vehicle` : caméra qui surveille les véhicules au portail.
 
     Un contenu vide supprime l'entité.
     """
@@ -99,6 +102,26 @@ def house_discovery(
             f"{house}/gate",
             event_types=["waiting"],
             icon="mdi:account-clock",
+        ),
+        entity(
+            "binary_sensor",
+            "gate_vehicle",
+            bool(gate_vehicle),
+            "Véhicule au portail",
+            f"{house}/gate_vehicle",
+            gate_vehicle,
+            value_template=_flag("occupied"),
+            json_attributes_topic=f"{house}/gate_vehicle",
+            device_class="occupancy",
+            icon="mdi:car-clock",
+        ),
+        entity(
+            "image",
+            "gate_vehicle_photo",
+            bool(gate_vehicle) and gate_photo,
+            "Photo du véhicule au portail",
+            view.gate_photo_topic,
+            content_type="image/jpeg",
         ),
         entity(
             "event",

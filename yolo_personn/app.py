@@ -80,7 +80,8 @@ class App:
                 YoloDetector(config.detector.check_model, config.detector.device, config.detector.imgsz)
             )
         self._follows_traffic = any(c.traffic for c in cameras)
-        look = make_look(config.detector.look_model) if self._follows_traffic else None
+        gate_vehicle = next((c.id for c in cameras if c.gate_vehicle), "")
+        look = make_look(config.detector.look_model) if self._follows_traffic or gate_vehicle else None
         self._house = HouseReporter(self._transport, view, [c.id for c in cameras])
         self._controllers = {
             c.id: CameraController(
@@ -140,6 +141,8 @@ class App:
             spots=any(c.spots for c in cameras),
             objects=[(c.id, o.id, o.name) for c in cameras for o in c.objects],
             traffic=self._follows_traffic,
+            gate_vehicle=gate_vehicle,
+            gate_photo=config.mqtt.alert_photo,
             photo=config.mqtt.alert_photo and bool(config.alerts),
         )
         self._dry_run = dry_run

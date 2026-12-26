@@ -82,6 +82,9 @@ cameras:
     # gate_zone:            # devant le portail ; hors des deux zones, c'est la rue
     #   - [[0.0, 0.3], [0.5, 0.3], [0.5, 0.5], [0.0, 0.5]]
     # gate_wait_s: 4        # au-delà, quelqu'un attend
+    # gate_vehicle:         # visiteur ou livreur garé devant le portail : le sol, sans la route ni l'intérieur
+    #   zone: [[[0.2, 0.3], [0.5, 0.3], [0.5, 0.5], [0.2, 0.5]]]
+    #   wait_s: 8
     # traffic: {approaching: up}   # véhicules de la rue : vu de face, il monte (up) ou descend (down)
     # decor:                # statues prises pour des personnes : gauche, haut, droite, bas, un peu plus grand que l'objet
     #   - [0.70, 0.60, 0.76, 0.75]

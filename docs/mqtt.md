@@ -22,6 +22,8 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 | `yolo-personn/house/surveillance` | JSON : toutes les caméras répondent-elles | oui |
 | `yolo-personn/house/movement` | JSON d'une arrivée ou d'un départ de véhicule | non |
 | `yolo-personn/house/gate` | JSON : quelqu'un attend au portail | non |
+| `yolo-personn/house/gate_vehicle` | JSON : véhicule garé devant le portail ou non | oui, sans la plaque |
+| `yolo-personn/house/gate_vehicle/photo` | image JPEG de ce véhicule, si `mqtt.alert_photo` | non |
 
 ```json
 {
@@ -134,6 +136,31 @@ Un seul sujet par question, toutes caméras réunies.
 
 - `property` vaut `true` si quelqu'un est déjà chez vous : c'est peut-être un habitant.
 
+`house/gate_vehicle`, un visiteur ou un livreur est garé devant le portail :
+
+```json
+{
+  "schema": 1,
+  "occupied": true,
+  "since": "2026-01-15T14:32:07+01:00",
+  "type": "van",
+  "color": "white",
+  "delivery": true,
+  "vehicle": null,
+  "text": "Camionnette blanche au portail, sans doute une livraison",
+  "camera": "portail",
+  "plate": null
+}
+```
+
+- Reste à `occupied: true` jusqu'au départ, constaté 5 à 20 secondes après. Les autres champs sont alors vides.
+- `delivery` est une supposition : le véhicule est une camionnette, un camion ou un pick-up. Un livreur en voiture passe pour
+  un visiteur. La nuit, `type` et `color` valent `null`.
+- `vehicle` est le nom d'un véhicule enregistré, reconnu par sa plaque.
+- Si la plaque est lue, le message est suivi d'une copie **non conservée** avec `plate`.
+- Une voiture qui sort de chez vous n'est pas annoncée. Une voiture de la maison qui rentre peut l'être un instant, tant que sa
+  plaque n'est pas lue.
+
 ## Plaques
 
 ```json
@@ -231,6 +258,8 @@ Un appareil « Maison » réunit l'essentiel :
 | Une par objet suivi | présent ou absent |
 | Surveillance complète | connectée si toutes les caméras répondent |
 | Quelqu'un attend au portail | événement `waiting` |
+| Véhicule au portail | présence, avec type, couleur et heure d'arrivée |
+| Photo du véhicule au portail | image, avec `mqtt.alert_photo: true` |
 | Arrivée ou départ | événement `arrival` ou `departure` |
 | Véhicule dans la rue | événement `up` ou `down`, avec type et couleur |
 | Montées, Descentes aujourd'hui | compteurs |

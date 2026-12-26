@@ -151,6 +151,17 @@ couleur. `approaching` dit si un véhicule vu de face, qui s'approche, monte (`u
   quittent pas l'ordinateur. Marque et modèle ne sont pas reconnus.
 - La couleur est lue sur les portes ; noir et gris foncé se confondent parfois. La nuit, ni type ni couleur.
 
+## Véhicule garé devant le portail
+
+`gate_vehicle` annonce un visiteur ou un livreur garé devant chez vous, jusqu'à son départ. Une seule caméra peut le faire.
+
+- `zone` : le sol où il se gare, sans la route ni l'intérieur visible quand le portail est ouvert. Le bas du véhicule doit
+  y être posé pour deux cinquièmes au moins.
+- `wait_s` : durée d'arrêt avant l'annonce, 8 secondes par défaut.
+- `gate_zone` ou `property_zone` est nécessaire : une voiture venue de l'intérieur n'est pas un visiteur.
+- Quelqu'un qui cache le véhicule en sonnant ne compte pas comme un départ.
+- Après un redémarrage de l'application, un véhicule encore là est annoncé de nouveau.
+
 ## Suivre un objet : une remorque
 
 `objects` dit si un objet connu est à sa place, même si son chargement change. Dans la configuration de la caméra :

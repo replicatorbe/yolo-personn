@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Iterable
 from datetime import datetime
 
 import cv2
@@ -16,10 +17,11 @@ from yolo_personn.models.domain import Box, Category, Detection, PresenceEvent, 
 from yolo_personn.models.geometry import ZoneFilter
 from yolo_personn.models.house import GateWatch, Place, PlaceFinder, closest
 from yolo_personn.models.parking import ParkedPlates, SpotState
-from yolo_personn.models.plates import Passage
+from yolo_personn.models.plates import Passage, Vehicle
 from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.animal_check import AnimalCheck
 from yolo_personn.services.detector import Detector
+from yolo_personn.services.gate_vehicle import GateVehicleWatch
 from yolo_personn.services.house_reporter import HouseReporter
 from yolo_personn.services.motion import SIZE, MotionDetector
 from yolo_personn.services.mqtt import Transport
@@ -76,12 +78,17 @@ class CameraController:
         self._last: tuple[np.ndarray, list[Detection]] | None = None
         self.present: dict[Category, PresenceEvent] = {}
         self._motion = MotionDetector()
-        self._spots = SpotKeeper(config.id, config.spots, parked or ParkedPlates(), repository, record)
+        self._parked = parked or ParkedPlates()
+        self._spots = SpotKeeper(config.id, config.spots, self._parked, repository, record)
         self._objects = [ObjectWatcher(config.id, o, repository, record) for o in config.objects]
         self._traffic = (
             TrafficWatch(config.id, config.traffic.approaching, look or VehicleLook())
             if config.traffic
             else None
+        )
+        stop = config.gate_vehicle
+        self._gate_vehicle = (
+            GateVehicleWatch(config.id, stop.zone, stop.wait_s, look or VehicleLook()) if stop else None
         )
         self._animal_check = animal_check if config.check_animals else None
         self._places = PlaceFinder(config.property_zone, config.gate_zone)
@@ -109,6 +116,7 @@ class CameraController:
         self._set_online(False)
         for category in self._config.confidence:
             self._transport.send(self._view.state(self._config.id, category, False))
+        self._tell_gate_vehicle()
         self._source.start()
         for frame in self._source.frames(self._config.fps):
             try:
@@ -152,11 +160,15 @@ class CameraController:
         self._alert(frame.ts)
         self._watch_spots(image, frame.ts)
         self._watch_traffic(image, tracks, frame.ts)
+        if self._gate_vehicle is not None and self._gate_vehicle.update(
+            image, detections, frame.ts, lambda box: self._place(image, box) is not Place.STREET
+        ):
+            self._tell_gate_vehicle()
         photos = []
         if self._photos is not None:
             photos = self._photos.update(image, tracks, frame.ts, self._tracker.animals(frame.ts))
         if self._plates is not None:
-            self._publish_plates(self._plates.update(image, tracks, frame.ts))
+            self._publish_plates(self._plates.update(image, tracks, frame.ts), tracks)
             if self._photos is not None:
                 for track_id in self._plates.parked_tracks:
                     self._photos.hide(track_id)
@@ -203,10 +215,11 @@ class CameraController:
             self._transport.send(self._view.camera_status(self._config.id, online))
             self._house.set_online(self._config.id, online, time.time())
 
-    def _publish_plates(self, passages: list[Passage]) -> None:
+    def _publish_plates(self, passages: list[Passage], tracks: Iterable[Track] = ()) -> None:
         for passage in passages:
             vehicle = identify(passage.plate, self._repository.vehicles())
             self._spots.passage(passage)
+            self._read_at_gate(passage, vehicle, tracks)
             if self._record:
                 self._repository.add_passage(passage)
                 self._save_plate_photo(passage)
@@ -215,6 +228,22 @@ class CameraController:
             # la plaque elle-même n'est jamais journalisée
             log.info("%s : plaque lue (%s)", self._config.id, "connue" if vehicle else "inconnue")
             self._transport.send(self._view.plate(passage, self._config.name, vehicle))
+
+    def _read_at_gate(self, passage: Passage, vehicle: Vehicle | None, tracks: Iterable[Track]) -> None:
+        box = next((t.box for t in tracks if t.id == passage.track_id), None)
+        if self._gate_vehicle is None or box is None:
+            return
+        name = vehicle.name if vehicle else None
+        if self._gate_vehicle.read(passage.plate, name, self._parked.usual(passage.plate), box):
+            self._tell_gate_vehicle(photo=False)
+
+    def _tell_gate_vehicle(self, photo: bool = True) -> None:
+        if self._gate_vehicle is None:
+            return
+        found = self._gate_vehicle.vehicle
+        log.info("%s : véhicule au portail : %s", self._config.id, "oui" if found else "non")
+        image = self._gate_vehicle.photo if found and photo and self._alert_photo else None
+        self._house.gate_vehicle(found, None if image is None else cv2.imencode(".jpg", image)[1].tobytes())
 
     def _save_plate_photo(self, passage: Passage) -> None:
         image = self._plates.photo(passage)
@@ -244,11 +273,9 @@ class CameraController:
 
     def _locate(self, image: np.ndarray, tracks: list[Track], ts: float) -> None:
         """Retient pour chaque présence le lieu le plus proche de la maison, et informe la maison."""
-        height, width = image.shape[:2]
         gate, seen = [], set()
         for track in tracks:
-            x, y = track.box.foot
-            place = self._places.at((x / width, y / height))
+            place = self._place(image, track.box)
             event = self._presence.open[track.category]
             nearest = closest((event.place, place))
             if nearest is not event.place:
@@ -264,16 +291,17 @@ class CameraController:
             log.info("%s : quelqu'un attend au portail", self._config.id)
             self._house.waiting(self._config.id, self._config.name, ts)
 
+    def _place(self, image: np.ndarray, box: Box) -> Place:
+        height, width = image.shape[:2]
+        x, y = box.foot
+        return self._places.at((x / width, y / height))
+
     def _watch_traffic(self, image: np.ndarray, tracks: list[Track], ts: float) -> None:
         if self._traffic is None:
             return
-        height, width = image.shape[:2]
-
-        def in_street(box: Box) -> bool:
-            x, y = box.foot
-            return self._places.at((x / width, y / height)) is Place.STREET
-
-        for found in self._traffic.update(image, tracks, ts, in_street):
+        for found in self._traffic.update(
+            image, tracks, ts, lambda box: self._place(image, box) is Place.STREET
+        ):
             log.info("%s : véhicule dans la rue (%s)", self._config.id, found.direction)
             if self._record:
                 self._repository.add_street_pass(found)

@@ -158,6 +158,13 @@ class TrafficConfig(Model):
     approaching: Literal["up", "down"]  # un véhicule vu de face, qui s'approche : il monte ou il descend
 
 
+class GateVehicleConfig(Model):
+    """Véhicules qui se garent devant le portail."""
+
+    zone: Polygons = Field(min_length=1)  # le sol où ils se garent, sans la route ni l'intérieur
+    wait_s: float = Field(8, gt=0)
+
+
 class ObjectConfig(Model):
     """Objet connu à surveiller, une remorque par exemple : à sa place ou non."""
 
@@ -223,6 +230,7 @@ class CameraConfig(CameraSettings):
     spots: list[SpotConfig] = []
     objects: list[ObjectConfig] = []
     traffic: TrafficConfig | None = None
+    gate_vehicle: GateVehicleConfig | None = None
     zones: ZonesConfig = ZonesConfig()
     # polygones ; sans aucun, la caméra ne voit que la propriété, sinon le reste de l'image est la rue
     property_zone: Polygons = []
@@ -298,6 +306,12 @@ class Config(Model):
             raise ValueError("une caméra « plates » doit détecter la catégorie vehicle")
         if any(c.traffic and Category.VEHICLE not in c.confidence for c in self.cameras):
             raise ValueError("une caméra « traffic » doit détecter la catégorie vehicle")
+        if sum(c.gate_vehicle is not None for c in self.cameras) > 1:
+            raise ValueError("une seule caméra peut surveiller gate_vehicle")
+        if any(c.gate_vehicle and Category.VEHICLE not in c.confidence for c in self.cameras):
+            raise ValueError("une caméra « gate_vehicle » doit détecter la catégorie vehicle")
+        if any(c.gate_vehicle and not (c.gate_zone or c.property_zone) for c in self.cameras):
+            raise ValueError("gate_vehicle demande gate_zone ou property_zone, pour savoir où est la rue")
         if any(c.traffic and not (c.gate_zone or c.property_zone) for c in self.cameras):
             raise ValueError("traffic demande gate_zone ou property_zone, pour savoir où est la rue")
         return self

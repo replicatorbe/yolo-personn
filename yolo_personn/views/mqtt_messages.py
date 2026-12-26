@@ -8,6 +8,7 @@ from datetime import datetime
 
 from yolo_personn.models.alerts import Alert
 from yolo_personn.models.domain import Category, PresenceEvent
+from yolo_personn.models.gate_stay import GateVehicle
 from yolo_personn.models.house import HouseState, Place
 from yolo_personn.models.parking import Movement, SpotState
 from yolo_personn.models.plates import Passage, Vehicle
@@ -44,6 +45,10 @@ class MqttView:
     @property
     def photo_topic(self) -> str:
         return f"{self._base}/alert/photo"
+
+    @property
+    def gate_photo_topic(self) -> str:
+        return f"{self._base}/house/gate_vehicle/photo"
 
     @property
     def status_topic(self) -> str:
@@ -138,6 +143,34 @@ class MqttView:
             usual=m.usual,
             at=_iso(m.at),
         )
+
+    def gate_vehicle(self, v: GateVehicle | None) -> list[Message]:
+        """État conservé sans la plaque ; si elle est lue, une copie non conservée la donne."""
+        if v is None:
+            keys = ("since", "type", "color", "vehicle", "text", "plate", "camera")
+            empty = {"occupied": False, "delivery": False, **dict.fromkeys(keys)}
+            return [self._house("gate_vehicle", True, **empty)]
+        text = f"{v.name or vehicle_fr(v.kind, v.color)} au portail"
+        if v.delivery and not v.name:
+            text += ", sans doute une livraison"
+        fields = {
+            "occupied": True,
+            "since": _iso(v.since),
+            "type": v.kind,
+            "color": v.color,
+            "delivery": v.delivery,
+            "vehicle": v.name,
+            "text": text[0].upper() + text[1:],
+            "camera": v.camera_id,
+        }
+        messages = [self._house("gate_vehicle", True, **fields, plate=None)]
+        if v.plate:
+            messages.append(self._house("gate_vehicle", False, **fields, plate=v.plate))
+        return messages
+
+    def gate_photo(self, image: bytes) -> Message:
+        """Jamais conservée par le broker."""
+        return Message(self.gate_photo_topic, image, False)
 
     def street_pass(self, p: StreetPass) -> Message:
         """Sans plaque ; jamais conservé."""
