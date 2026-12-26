@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from datetime import datetime
 
 from yolo_personn.config import CameraConfig, Config, ConfigError
 from yolo_personn.controllers.camera_controller import CameraController
@@ -20,6 +21,7 @@ from yolo_personn.services.mqtt import ConsoleTransport, MqttTransport, Transpor
 from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_area import PlateAreaCollector
 from yolo_personn.services.plate_session import PlateCollector
+from yolo_personn.services.vehicle_look import make_look
 from yolo_personn.services.video import LiveSource
 from yolo_personn.services.web_server import WebServer
 from yolo_personn.views.home_assistant import house_discovery
@@ -77,6 +79,8 @@ class App:
             check = ModelCheck(
                 YoloDetector(config.detector.check_model, config.detector.device, config.detector.imgsz)
             )
+        self._follows_traffic = any(c.traffic for c in cameras)
+        look = make_look(config.detector.look_model) if self._follows_traffic else None
         self._house = HouseReporter(self._transport, view, [c.id for c in cameras])
         self._controllers = {
             c.id: CameraController(
@@ -93,6 +97,7 @@ class App:
                 parked=parked,
                 animal_check=check,
                 house=self._house,
+                look=look,
                 alert_photo=config.mqtt.alert_photo,
             )
             for c in cameras
@@ -134,6 +139,7 @@ class App:
             street=any(c.gate_zone or c.property_zone for c in cameras),
             spots=any(c.spots for c in cameras),
             objects=[(c.id, o.id, o.name) for c in cameras for o in c.objects],
+            traffic=self._follows_traffic,
             photo=config.mqtt.alert_photo and bool(config.alerts),
         )
         self._dry_run = dry_run
@@ -143,6 +149,7 @@ class App:
             for message in self._discovery:
                 self._transport.send(message)
         self._purge()
+        self._count_traffic()
         self._transport.start()
         for controller in self._controllers.values():
             controller.start()
@@ -175,11 +182,18 @@ class App:
         if count:
             log.info("%d enregistrement(s) effacé(s) : durée de conservation atteinte", count)
 
+    def _count_traffic(self) -> None:
+        """Remet aussi les compteurs à zéro à minuit."""
+        if self._follows_traffic:
+            day = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+            self._house.traffic_today(day.date().isoformat(), self._repository.count_traffic(day.timestamp()))
+
     def _report_until(self, stop: threading.Event) -> None:
         previous = {cid: (0, 0) for cid in self._controllers}
         started = time.monotonic()
         while not stop.wait(REPORT_S):
             self._purge()
+            self._count_traffic()
             elapsed, started = time.monotonic() - started, time.monotonic()
             parts = []
             for cid, controller in self._controllers.items():

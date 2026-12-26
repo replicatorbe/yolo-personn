@@ -82,6 +82,7 @@ cameras:
     # gate_zone:            # devant le portail ; hors des deux zones, c'est la rue
     #   - [[0.0, 0.3], [0.5, 0.3], [0.5, 0.5], [0.0, 0.5]]
     # gate_wait_s: 4        # au-delà, quelqu'un attend
+    # traffic: {approaching: up}   # véhicules de la rue : vu de face, il monte (up) ou descend (down)
     # decor:                # statues prises pour des personnes : gauche, haut, droite, bas, un peu plus grand que l'objet
     #   - [0.70, 0.60, 0.76, 0.75]
     check_animals: true     # second avis : photo d'un animal pris pour une personne

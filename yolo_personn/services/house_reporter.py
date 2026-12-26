@@ -7,6 +7,7 @@ from collections.abc import Iterable
 
 from yolo_personn.models.house import House, HouseState, Place
 from yolo_personn.models.parking import Movement, SpotState
+from yolo_personn.models.traffic import StreetPass
 from yolo_personn.services.mqtt import Transport
 from yolo_personn.views.mqtt_messages import MqttView
 
@@ -17,6 +18,7 @@ class HouseReporter:
         self._view = view
         self._house = House(cameras)
         self._last: HouseState | None = None
+        self._today: tuple[str, dict[str, int]] | None = None
         self._lock = threading.Lock()  # tenu pendant l'envoi : les états partent dans l'ordre
 
     def set_online(self, camera_id: str, online: bool, ts: float) -> None:
@@ -44,6 +46,15 @@ class HouseReporter:
 
     def movement(self, movement: Movement) -> None:
         self._transport.send(self._view.movement(movement))
+
+    def street_pass(self, street_pass: StreetPass) -> None:
+        self._transport.send(self._view.street_pass(street_pass))
+
+    def traffic_today(self, day: str, counts: dict[str, int]) -> None:
+        with self._lock:
+            if self._today != (day, counts):
+                self._today = (day, counts)
+                self._transport.send(self._view.traffic_today(day, counts))
 
     def close(self, ts: float) -> None:
         with self._lock:

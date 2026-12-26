@@ -23,6 +23,7 @@ def house_discovery(
     photo: bool = False,
     street: bool = False,
     objects: Iterable[tuple[str, str, str]] = (),
+    traffic: bool = False,
 ) -> list[Message]:
     """`cars`, `objects` : caméra, identifiant et nom de chaque voiture ou objet suivi.
 
@@ -107,6 +108,31 @@ def house_discovery(
             f"{house}/movement",
             event_types=["arrival", "departure"],
             icon="mdi:car-arrow-right",
+        ),
+        entity(
+            "event",
+            "traffic",
+            traffic,
+            "Véhicule dans la rue",
+            f"{house}/traffic",
+            event_types=["up", "down"],
+            icon="mdi:road-variant",
+        ),
+        *(
+            entity(
+                "sensor",
+                f"traffic_{key}",
+                traffic,
+                name,
+                f"{house}/traffic_today",
+                value_template="{{ value_json." + key + " }}",
+                state_class="total_increasing",
+                icon=icon,
+            )
+            for key, name, icon in (
+                ("up", "Montées aujourd'hui", "mdi:arrow-up-bold"),
+                ("down", "Descentes aujourd'hui", "mdi:arrow-down-bold"),
+            )
         ),
         entity(
             "image",

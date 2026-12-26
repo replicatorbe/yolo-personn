@@ -155,7 +155,7 @@ def test_home_assistant_entities():
         "objects": [("cam", "r", "Remorque")],
     }
     messages = house_discovery(VIEW, [("cam", "a", "Voiture")], True, **wanted)
-    configs = {m.topic.split("/")[2]: json.loads(m.payload) for m in messages}
+    configs = {m.topic.split("/")[2]: json.loads(m.payload) for m in messages if m.payload}
     assert len(configs) == 9 and all(m.retain for m in messages)
     assert {c["device"]["name"] for c in configs.values()} == {"Maison"}
     assert configs["base_house_alert_photo"]["image_topic"] == VIEW.alert_photo(b"").topic

@@ -11,6 +11,8 @@ from yolo_personn.models.domain import Category, PresenceEvent
 from yolo_personn.models.house import HouseState, Place
 from yolo_personn.models.parking import Movement, SpotState
 from yolo_personn.models.plates import Passage, Vehicle
+from yolo_personn.models.traffic import StreetPass
+from yolo_personn.views.labels import vehicle_fr
 
 SCHEMA = 1
 ONLINE, OFFLINE = "online", "offline"
@@ -136,6 +138,23 @@ class MqttView:
             usual=m.usual,
             at=_iso(m.at),
         )
+
+    def street_pass(self, p: StreetPass) -> Message:
+        """Sans plaque ; jamais conservé."""
+        text = f"{vehicle_fr(p.kind, p.color)} qui {'monte' if p.direction == 'up' else 'descend'}"
+        return self._house(
+            "traffic",
+            False,
+            event_type=p.direction,
+            type=p.kind,
+            color=p.color,
+            text=text[0].upper() + text[1:],
+            camera=p.camera_id,
+            at=_iso(p.at),
+        )
+
+    def traffic_today(self, day: str, counts: dict[str, int]) -> Message:
+        return self._house("traffic_today", True, date=day, **counts)
 
     def alert_photo(self, image: bytes) -> Message:
         """Jamais conservée par le broker."""

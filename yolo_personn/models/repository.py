@@ -13,6 +13,7 @@ from yolo_personn.models.domain import Category, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
 from yolo_personn.models.parking import SpotChange, SpotState
 from yolo_personn.models.plates import Passage, Vehicle, compatible, contains
+from yolo_personn.models.traffic import StreetPass
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS vehicles (plate TEXT PRIMARY KEY, name TEXT NOT NULL, grp TEXT NOT NULL);
@@ -41,6 +42,10 @@ CREATE TABLE IF NOT EXISTS spot_states (
     camera_id TEXT NOT NULL, spot_id TEXT NOT NULL, occupied INTEGER NOT NULL, since REAL,
     vehicle TEXT, usual INTEGER, seen REAL NOT NULL, PRIMARY KEY (camera_id, spot_id)
 );
+CREATE TABLE IF NOT EXISTS traffic (
+    camera_id TEXT NOT NULL, at REAL NOT NULL, direction TEXT NOT NULL, kind TEXT, color TEXT
+);
+CREATE INDEX IF NOT EXISTS traffic_at ON traffic (at);
 CREATE TABLE IF NOT EXISTS zones (camera_id TEXT PRIMARY KEY, polygons TEXT NOT NULL);
 """
 
@@ -177,6 +182,15 @@ class Repository:
             (new, camera_id, at, old),
         )
 
+    def add_street_pass(self, p: StreetPass) -> None:
+        self._write(
+            "INSERT INTO traffic VALUES (?, ?, ?, ?, ?)", (p.camera_id, p.at, p.direction, p.kind, p.color)
+        )
+
+    def count_traffic(self, since: float) -> dict[str, int]:
+        rows = self._read("SELECT direction, COUNT(*) FROM traffic WHERE at >= ? GROUP BY 1", (since,))
+        return {"up": 0, "down": 0, **dict(rows)}
+
     def save_spot(self, camera_id: str, s: SpotState, seen: float) -> None:
         self._write(
             "INSERT OR REPLACE INTO spot_states VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -263,6 +277,7 @@ class Repository:
                 ("sightings", "started_at"),
                 ("events", "started_at"),
                 ("spot_changes", "at"),
+                ("traffic", "at"),
             )
         )
 

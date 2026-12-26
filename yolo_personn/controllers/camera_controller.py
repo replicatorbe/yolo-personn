@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from datetime import datetime
 
 import cv2
 import numpy as np
@@ -30,6 +31,8 @@ from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.presence import PresenceEngine
 from yolo_personn.services.spot_keeper import SpotKeeper
 from yolo_personn.services.tracker import Track, Tracker
+from yolo_personn.services.traffic_watch import TrafficWatch
+from yolo_personn.services.vehicle_look import VehicleLook
 from yolo_personn.services.video import Frame, VideoSource
 from yolo_personn.views.mqtt_messages import MqttView
 from yolo_personn.views.renderer import render
@@ -55,6 +58,7 @@ class CameraController:
         animal_check: AnimalCheck | None = None,
         house: HouseReporter | None = None,
         alert_photo: bool = False,
+        look: VehicleLook | None = None,
     ):
         """`record` : False pour un essai, rien n'est alors enregistré."""
         self.config = self._config = config
@@ -74,6 +78,11 @@ class CameraController:
         self._motion = MotionDetector()
         self._spots = SpotKeeper(config.id, config.spots, parked or ParkedPlates(), repository, record)
         self._objects = [ObjectWatcher(config.id, o, repository, record) for o in config.objects]
+        self._traffic = (
+            TrafficWatch(config.id, config.traffic.approaching, look or VehicleLook())
+            if config.traffic
+            else None
+        )
         self._animal_check = animal_check if config.check_animals else None
         self._places = PlaceFinder(config.property_zone, config.gate_zone)
         self._gate = GateWatch(config.gate_wait_s)
@@ -142,6 +151,7 @@ class CameraController:
         self._publish(events)
         self._alert(frame.ts)
         self._watch_spots(image, frame.ts)
+        self._watch_traffic(image, tracks, frame.ts)
         photos = []
         if self._photos is not None:
             photos = self._photos.update(image, tracks, frame.ts, self._tracker.animals(frame.ts))
@@ -253,6 +263,23 @@ class CameraController:
         if self._gate.update(gate, ts):
             log.info("%s : quelqu'un attend au portail", self._config.id)
             self._house.waiting(self._config.id, self._config.name, ts)
+
+    def _watch_traffic(self, image: np.ndarray, tracks: list[Track], ts: float) -> None:
+        if self._traffic is None:
+            return
+        height, width = image.shape[:2]
+
+        def in_street(box: Box) -> bool:
+            x, y = box.foot
+            return self._places.at((x / width, y / height)) is Place.STREET
+
+        for found in self._traffic.update(image, tracks, ts, in_street):
+            log.info("%s : véhicule dans la rue (%s)", self._config.id, found.direction)
+            if self._record:
+                self._repository.add_street_pass(found)
+            self._house.street_pass(found)
+            day = datetime.fromtimestamp(ts).replace(hour=0, minute=0, second=0, microsecond=0)
+            self._house.traffic_today(day.date().isoformat(), self._repository.count_traffic(day.timestamp()))
 
     def _alert(self, ts: float) -> None:
         present = [e for e in self.present.values() if e.place is Place.PROPERTY]

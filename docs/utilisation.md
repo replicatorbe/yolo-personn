@@ -108,6 +108,16 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 - `decor` liste les objets fixes, comme une statue, pris pour des personnes. Une détection entièrement dans ce cadre est
   ignorée ; une personne devant l'objet dépasse du cadre et reste vue. À refaire si la caméra tourne.
 
+## Véhicules de la rue
+
+`traffic: {approaching: up}` sur une caméra qui voit la rue annonce chaque véhicule qui passe, avec son sens, son type et sa
+couleur. `approaching` dit si un véhicule vu de face, qui s'approche, monte (`up`) ou descend (`down`).
+
+- `gate_zone` ou `property_zone` est nécessaire pour distinguer la rue de chez soi.
+- Le type demande `uv sync --extra plates` et un modèle public de 89 Mo, téléchargé au premier lancement. Les photos ne
+  quittent pas l'ordinateur. Marque et modèle ne sont pas reconnus.
+- La couleur est lue sur les portes ; noir et gris foncé se confondent parfois. La nuit, ni type ni couleur.
+
 ## Suivre un objet : une remorque
 
 `objects` dit si un objet connu est à sa place, même si son chargement change. Dans la configuration de la caméra :

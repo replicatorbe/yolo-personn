@@ -17,6 +17,8 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 | `yolo-personn/house/person` | JSON : où des personnes sont vues | oui |
 | `yolo-personn/house/car/<place>` | JSON : voiture habituelle présente ou non | oui |
 | `yolo-personn/house/object/<objet>` | JSON : objet suivi (remorque…) à sa place ou non | oui |
+| `yolo-personn/house/traffic` | JSON d'un véhicule qui passe dans la rue | non |
+| `yolo-personn/house/traffic_today` | JSON : montées et descentes du jour | oui |
 | `yolo-personn/house/surveillance` | JSON : toutes les caméras répondent-elles | oui |
 | `yolo-personn/house/movement` | JSON d'une arrivée ou d'un départ de véhicule | non |
 | `yolo-personn/house/gate` | JSON : quelqu'un attend au portail | non |
@@ -95,6 +97,27 @@ Un seul sujet par question, toutes caméras réunies.
 ```
 
 - `event_type` vaut `arrival` ou `departure`. `vehicle` vaut `null` si le véhicule n'est pas identifié à cet instant.
+
+`house/traffic`, une fois par véhicule qui passe dans la rue, juste après son passage :
+
+```json
+{
+  "schema": 1,
+  "event_type": "up",
+  "type": "suv",
+  "color": "red",
+  "text": "SUV rouge qui monte",
+  "camera": "portail",
+  "at": "2026-01-15T14:32:07+01:00"
+}
+```
+
+- `event_type` est le sens : `up` (monte) ou `down` (descend). Un véhicule qui entre chez vous ou en sort n'est pas compté.
+- `type` : `car`, `suv`, `van`, `pickup`, `truck`, `bicycle`, `motorcycle` ou `bus`. `color` : `black`, `gray`, `white`, `red`,
+  `yellow`, `green`, `blue` ou `purple`.
+- Type et couleur sont des **estimations**, justes environ trois fois sur quatre de jour. La nuit, ils valent `null`.
+
+`house/traffic_today` : `{"schema": 1, "date": "2026-01-15", "up": 84, "down": 79}`. Remis à zéro à minuit.
 
 `house/gate`, quelqu'un reste devant le portail et va sans doute sonner :
 
@@ -209,6 +232,8 @@ Un appareil « Maison » réunit l'essentiel :
 | Surveillance complète | connectée si toutes les caméras répondent |
 | Quelqu'un attend au portail | événement `waiting` |
 | Arrivée ou départ | événement `arrival` ou `departure` |
+| Véhicule dans la rue | événement `up` ou `down`, avec type et couleur |
+| Montées, Descentes aujourd'hui | compteurs |
 | Photo de la dernière alerte | image, avec `mqtt.alert_photo: true` |
 
 Notification à chaque alerte :

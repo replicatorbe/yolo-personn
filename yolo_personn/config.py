@@ -64,6 +64,7 @@ class DetectorConfig(Model):
     device: str = "auto"
     imgsz: int = Field(640, ge=160)
     check_model: str = "models/yolo26m.pt"  # chargé seulement si une caméra demande check_animals
+    look_model: str = "models/clip-vit-b32-vision-int8.onnx"  # seulement si une caméra demande traffic
 
 
 class ZonesConfig(Model):
@@ -151,6 +152,12 @@ class SpotConfig(Model):
         return self
 
 
+class TrafficConfig(Model):
+    """Véhicules qui passent dans la rue."""
+
+    approaching: Literal["up", "down"]  # un véhicule vu de face, qui s'approche : il monte ou il descend
+
+
 class ObjectConfig(Model):
     """Objet connu à surveiller, une remorque par exemple : à sa place ou non."""
 
@@ -215,6 +222,7 @@ class CameraConfig(CameraSettings):
     plate_area: PlateAreaConfig | None = None
     spots: list[SpotConfig] = []
     objects: list[ObjectConfig] = []
+    traffic: TrafficConfig | None = None
     zones: ZonesConfig = ZonesConfig()
     # polygones ; sans aucun, la caméra ne voit que la propriété, sinon le reste de l'image est la rue
     property_zone: Polygons = []
@@ -288,6 +296,10 @@ class Config(Model):
             raise ValueError("plate_area demande aussi plates: true")
         if any(c.plates and not c.plate_area and Category.VEHICLE not in c.confidence for c in self.cameras):
             raise ValueError("une caméra « plates » doit détecter la catégorie vehicle")
+        if any(c.traffic and Category.VEHICLE not in c.confidence for c in self.cameras):
+            raise ValueError("une caméra « traffic » doit détecter la catégorie vehicle")
+        if any(c.traffic and not (c.gate_zone or c.property_zone) for c in self.cameras):
+            raise ValueError("traffic demande gate_zone ou property_zone, pour savoir où est la rue")
         return self
 
 
