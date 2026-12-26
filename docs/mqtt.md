@@ -13,6 +13,12 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 | `yolo-personn/<camera>/plate` | JSON d'une plaque lue | non |
 | `yolo-personn/<camera>/spot/<place>` | JSON de l'état d'une place de parking | oui |
 | `yolo-personn/alert` | JSON d'une alerte | non |
+| `yolo-personn/alert/photo` | image JPEG de l'alerte, si `mqtt.alert_photo` | non |
+| `yolo-personn/house/person` | JSON : où des personnes sont vues | oui |
+| `yolo-personn/house/car/<place>` | JSON : voiture habituelle présente ou non | oui |
+| `yolo-personn/house/surveillance` | JSON : toutes les caméras répondent-elles | oui |
+| `yolo-personn/house/movement` | JSON d'une arrivée ou d'un départ de véhicule | non |
+| `yolo-personn/house/gate` | JSON : quelqu'un attend au portail | non |
 
 ```json
 {
@@ -24,18 +30,76 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
   "category": "animal",
   "label": "animal",
   "confidence": 0.81,
+  "place": "property",
   "started_at": "2026-01-15T08:30:00+01:00",
   "ended_at": "2026-01-15T08:30:12+01:00",
   "duration_s": 12.0
 }
 ```
 
+- `place` est le lieu le plus proche de la maison atteint : `property`, `gate` (devant le portail) ou `street`. Une entrée est
+  publiée aussitôt dans `attributes` ; `event` la donne à la fin.
 - `type` vaut `start` ou `end` ; l'`id` est commun aux deux. `ended_at` et `duration_s` valent `null` au début.
 - `ended_at` est l'heure de la dernière détection ; `OFF` est publié `clear_s` secondes plus tard.
 - Après une coupure du broker, les états courants sont republiés ; les événements manqués ne le sont pas.
 - `label` précise un véhicule (`car`, `truck`, `bicycle`…). Pour un animal il vaut toujours `animal` : l'espèce rendue
   par le modèle était trop souvent fausse.
 - Un client doit ignorer les champs qu'il ne connaît pas.
+
+## La maison
+
+Un seul sujet par question, toutes caméras réunies.
+
+`house/person`, quelqu'un est-il chez moi :
+
+```json
+{"schema": 1, "property": true, "gate": false, "street": true, "place": "property", "cameras": ["jardin"], "complete": true}
+```
+
+- `property`, `gate` et `street` disent où des personnes sont vues en ce moment ; `cameras` lesquelles les voient au plus près.
+- `complete` vaut `false` si une caméra ne répond pas : « personne » n'est alors pas certain. `house/surveillance` les nomme.
+- L'application ne sait pas qui est la personne : un habitant compte comme un inconnu.
+
+`house/car/<place>`, ma voiture est-elle là, pour chaque place qui a une `plate` :
+
+```json
+{"schema": 1, "name": "Voiture de Maman", "state": "home", "since": "2026-01-15T18:02:10+01:00"}
+```
+
+- `home` : identifiée sur sa place. `away` : place vide, ou prise par un autre véhicule. `unknown` : une voiture est là, mais
+  sa plaque n'a pas été lue.
+
+`house/movement`, une fois par arrivée ou départ sur une place :
+
+```json
+{
+  "schema": 1,
+  "event_type": "arrival",
+  "spot": "place1",
+  "vehicle": "Voiture de Maman",
+  "group": "famille",
+  "known": true,
+  "usual": true,
+  "at": "2026-01-15T18:02:10+01:00"
+}
+```
+
+- `event_type` vaut `arrival` ou `departure`. `vehicle` vaut `null` si le véhicule n'est pas identifié à cet instant.
+
+`house/gate`, quelqu'un reste devant le portail et va sans doute sonner :
+
+```json
+{
+  "schema": 1,
+  "event_type": "waiting",
+  "camera": "portail",
+  "camera_name": "Portail",
+  "property": false,
+  "at": "2026-01-15T18:02:10+01:00"
+}
+```
+
+- `property` vaut `true` si quelqu'un est déjà chez vous : c'est peut-être un habitant.
 
 ## Plaques
 
@@ -89,9 +153,8 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 | une autre | nom enregistré, sinon « Autre véhicule » | `false` | comme `vehicle` |
 | non identifiée (plaque illisible, souvent la nuit) | `null` | `null` | `null` |
 
-- Pour savoir si la voiture habituelle est là : `occupied` et `usual` vrais. `null` veut dire « on ne sait pas ».
+- Pour savoir si la voiture habituelle est là, lire plutôt `house/car/<place>`.
 - Le message est renvoyé si la voiture est identifiée plus tard : plaque lisible au matin, ou lue au départ.
-- Home Assistant : le capteur suit la voiture habituelle et passe à « inconnu » si elle n'est pas identifiée.
 - `since` vaut `null` si l'arrivée n'a pas été vue. Il est gardé après un arrêt de moins de 15 minutes, comme l'identité.
 - Le changement est publié une quinzaine de secondes après le mouvement.
 - Ce message est conservé et dit si quelqu'un est chez vous : protéger le broker par un mot de passe.
@@ -108,6 +171,8 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
   "category": "person",
   "label": "person",
   "confidence": 0.78,
+  "place": "property",
+  "photo": "yolo-personn/alert/photo",
   "event": "3f9c1a7be204",
   "at": "2026-01-15T02:14:09+01:00"
 }
@@ -115,13 +180,25 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 
 - `event` est l'`id` de la présence publiée sur `yolo-personn/<camera>/event`.
 - Une alerte par présence, et au plus une par règle toutes les `repeat_s` secondes.
-- Avec `alert_zone`, seulement si quelqu'un entre dans la zone ; la présence, elle, est publiée dans tous les cas.
+- Seulement si quelqu'un est sur la propriété (`property_zone`) ; la présence, elle, est publiée dans tous les cas.
+- `photo` est le sujet de l'image, envoyée juste avant l'alerte, ou `null`. Elle montre des personnes : protéger le broker.
 
 ## Home Assistant
 
 Mettre `mqtt.discovery.enabled: true` : un appareil par caméra et un capteur binaire par catégorie sont créés
-automatiquement, plus un capteur « Plaque » pour les caméras qui les lisent, un capteur
-binaire par place de parking et un capteur « Dernière alerte ». Repasser à `false` puis relancer l'application les supprime.
+automatiquement, plus un capteur « Plaque » pour les caméras qui les lisent, un capteur binaire par place sans `plate` et un
+capteur « Dernière alerte ». Repasser à `false` puis relancer l'application les supprime.
+
+Un appareil « Maison » réunit l'essentiel :
+
+| Entité | État |
+|---|---|
+| Personne sur la propriété, Personne au portail | présence |
+| Une par voiture suivie | présente, absente, ou inconnu |
+| Surveillance complète | connectée si toutes les caméras répondent |
+| Quelqu'un attend au portail | événement `waiting` |
+| Arrivée ou départ | événement `arrival` ou `departure` |
+| Photo de la dernière alerte | image, avec `mqtt.alert_photo: true` |
 
 Notification à chaque alerte :
 
@@ -135,6 +212,21 @@ automation:
       - action: notify.notify
         data:
           message: "{{ trigger.payload_json.name }} : {{ trigger.payload_json.camera_name }}"
+```
+
+Quelqu'un attend au portail alors que personne n'est chez vous :
+
+```yaml
+automation:
+  - alias: Quelqu'un au portail
+    triggers:
+      - trigger: mqtt
+        topic: yolo-personn/house/gate
+    conditions: "{{ not trigger.payload_json.property }}"
+    actions:
+      - action: notify.notify
+        data:
+          message: "Quelqu'un attend au portail"
 ```
 
 ## Jeedom

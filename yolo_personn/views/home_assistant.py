@@ -1,0 +1,120 @@
+"""Déclaration de l'appareil « Maison » dans Home Assistant."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable
+
+from yolo_personn.views.mqtt_messages import Message, MqttView
+
+CAR = "{{ {'home': 'ON', 'away': 'OFF'}.get(value_json.state, 'None') }}"  # « None » : état inconnu
+
+
+def _flag(field: str) -> str:
+    return "{{ 'ON' if value_json." + field + " else 'OFF' }}"
+
+
+def house_discovery(
+    view: MqttView,
+    cars: Iterable[tuple[str, str, str]],
+    enabled: bool,
+    gate: bool = False,
+    spots: bool = False,
+    photo: bool = False,
+) -> list[Message]:
+    """`cars` : caméra, place et nom de chaque voiture suivie. Un contenu vide supprime l'entité."""
+    root = view.base.replace("/", "_")
+    house = f"{view.base}/house"
+
+    def entity(kind: str, key: str, wanted: bool, name: str, topic: str, camera: str = "", **more) -> Message:
+        uid = f"{root}_house_{key}"
+        if not (enabled and wanted):
+            return Message(f"{view.prefix}/{kind}/{uid}/config", "", True)
+        availability = [{"topic": view.status_topic}]
+        if camera:
+            availability.append({"topic": f"{view.base}/{camera}/status"})
+        config = {
+            "name": name,
+            "unique_id": uid,
+            "availability": availability,
+            "availability_mode": "all",
+            "device": {"identifiers": [f"{root}_house"], "name": "Maison", "manufacturer": "yolo-personn"},
+            **({"image_topic": topic} if kind == "image" else {"state_topic": topic}),
+            **more,
+        }
+        return Message(f"{view.prefix}/{kind}/{uid}/config", json.dumps(config, ensure_ascii=False), True)
+
+    def sensor(key: str, wanted: bool, name: str, topic: str, field: str, **more) -> Message:
+        extra = {"value_template": _flag(field), "json_attributes_topic": topic, **more}
+        return entity("binary_sensor", key, wanted, name, topic, **extra)
+
+    person = f"{house}/person"
+    return [
+        sensor(
+            "property",
+            True,
+            "Personne sur la propriété",
+            person,
+            "property",
+            device_class="occupancy",
+            icon="mdi:home-account",
+        ),
+        sensor(
+            "gate",
+            gate,
+            "Personne au portail",
+            person,
+            "gate",
+            device_class="occupancy",
+            icon="mdi:gate",
+        ),
+        sensor(
+            "surveillance",
+            True,
+            "Surveillance complète",
+            f"{house}/surveillance",
+            "complete",
+            device_class="connectivity",
+        ),
+        entity(
+            "event",
+            "waiting",
+            gate,
+            "Quelqu'un attend au portail",
+            f"{house}/gate",
+            event_types=["waiting"],
+            icon="mdi:account-clock",
+        ),
+        entity(
+            "event",
+            "movement",
+            spots,
+            "Arrivée ou départ",
+            f"{house}/movement",
+            event_types=["arrival", "departure"],
+            icon="mdi:car-arrow-right",
+        ),
+        entity(
+            "image",
+            "alert_photo",
+            photo,
+            "Photo de la dernière alerte",
+            view.photo_topic,
+            content_type="image/jpeg",
+        ),
+        *(
+            entity(
+                "binary_sensor",
+                f"car_{spot}",
+                True,
+                name,
+                f"{house}/car/{spot}",
+                camera,
+                value_template=CAR,
+                json_attributes_topic=f"{house}/car/{spot}",
+                device_class="presence",
+                icon="mdi:car",
+            )
+            for camera, spot, name in cars
+        ),
+    ]

@@ -29,7 +29,9 @@ class ConsoleTransport:
         pass
 
     def send(self, message: Message) -> None:
-        print(f"{message.topic} {message.payload}", flush=True)
+        payload = message.payload
+        text = f"({len(payload)} octets)" if isinstance(payload, bytes) else payload
+        print(f"{message.topic} {text}", flush=True)
 
     def stop(self) -> None:
         pass

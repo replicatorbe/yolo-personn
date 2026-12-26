@@ -8,8 +8,8 @@ from dataclasses import replace
 import numpy as np
 
 from yolo_personn.config import SpotConfig
-from yolo_personn.models.parking import OTHER, ParkedPlates, SpotChange, SpotState
-from yolo_personn.models.plates import Passage, compatible
+from yolo_personn.models.parking import OTHER, Movement, ParkedPlates, SpotChange, SpotState
+from yolo_personn.models.plates import Passage, clean, compatible
 from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.parking import SpotWatcher
 
@@ -39,6 +39,7 @@ class SpotKeeper:
         self._foreign: tuple[str, float] | None = None  # dernière plaque étrangère lue par cette caméra
         self._left: dict[str, float] = {}  # dernier départ de chaque place
         self._saved = float("-inf")
+        self._movements: list[Movement] = []
         for spot in spots:
             parked.expect(spot.plate)
 
@@ -50,6 +51,11 @@ class SpotKeeper:
     def unidentified(self) -> bool:
         """Une seule place, dont la voiture reste à identifier : une plaque lue sur place est la sienne."""
         return len(self._watchers) == 1 and any(s.unidentified for s in self.states)
+
+    def take_movements(self) -> list[Movement]:
+        """Arrivées et départs depuis le dernier appel."""
+        taken, self._movements = self._movements, []
+        return taken
 
     def passage(self, passage: Passage) -> None:
         """Plaque d'un véhicule en mouvement."""
@@ -98,6 +104,18 @@ class SpotKeeper:
             self._left[spot.id] = state.since or ts
         watcher.state = state
         self._parked.set(spot.plate, state.occupied and state.usual is not False)
+        if before is not None:
+            car = state if state.occupied else before
+            self._movements.append(
+                Movement(
+                    spot.id,
+                    state.occupied,
+                    state.since or ts,
+                    car.vehicle,
+                    self._group(spot, car),
+                    car.usual,
+                )
+            )
         if self._record and before is not None:
             self._repository.add_spot_change(
                 SpotChange(self._camera_id, label, state.occupied, state.since or ts)
@@ -128,6 +146,15 @@ class SpotKeeper:
             return replace(state, vehicle=spot.name, usual=True)
         vehicle = identify(plate, self._repository.vehicles())
         return replace(state, vehicle=vehicle.name if vehicle else OTHER, usual=False)
+
+    def _group(self, spot: SpotConfig, car: SpotState) -> str | None:
+        if car.vehicle is None:
+            return None
+        vehicles = self._repository.vehicles()
+        if car.usual:
+            known = identify(clean(spot.plate), vehicles)
+            return known.group if known else None
+        return next((v.group for v in vehicles if v.name == car.vehicle), None)
 
     def _identified(
         self, spot: SpotConfig, watcher: SpotWatcher, plate: str, state: SpotState | None = None

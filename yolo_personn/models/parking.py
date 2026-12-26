@@ -28,6 +28,13 @@ class SpotState:
         return self.occupied and self.by_plate and self.usual is None
 
     @property
+    def car(self) -> str:
+        """Où est la voiture habituelle : une voiture non identifiée est peut-être elle."""
+        if self.unidentified:
+            return "unknown"
+        return "home" if self.occupied and self.usual else "away"
+
+    @property
     def visitor(self) -> str | None:
         return self.vehicle if self.usual is False else None
 
@@ -44,6 +51,18 @@ class SpotChange:
     name: str
     occupied: bool
     at: float
+
+
+@dataclass(frozen=True, slots=True)
+class Movement:
+    """Arrivée ou départ d'un véhicule ; `vehicle` et `usual` sont nuls s'il n'est pas identifié."""
+
+    spot_id: str
+    arrived: bool
+    at: float
+    vehicle: str | None
+    group: str | None
+    usual: bool | None
 
 
 class ParkedPlates:

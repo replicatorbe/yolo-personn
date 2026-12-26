@@ -12,6 +12,10 @@ class PresenceEngine:
         self._clear_s = clear_s
         self._open: dict[Category, PresenceEvent] = {}
 
+    @property
+    def open(self) -> dict[Category, PresenceEvent]:
+        return self._open
+
     def update(self, tracks: list[Track], ts: float) -> list[PresenceEvent]:
         """Rend les événements ouverts ou clos (`ended_at` renseigné) à cet instant."""
         # clore d'abord : après une longue coupure, un retour est une nouvelle présence

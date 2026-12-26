@@ -27,6 +27,9 @@ VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 Fraction = Annotated[float, Field(ge=0, le=1)]
 
 
+Polygons = list[Annotated[list[tuple[Fraction, Fraction]], Field(min_length=3)]]
+
+
 class ConfigError(Exception):
     """Configuration absente ou invalide. Le message ne contient jamais de valeur."""
 
@@ -48,6 +51,7 @@ class MqttConfig(Model):
     password: SecretStr | None = None
     base_topic: str = Field("yolo-personn", pattern=r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$")
     discovery: DiscoveryConfig = DiscoveryConfig()
+    alert_photo: bool = False  # joint à chaque alerte l'image de la caméra : le broker la voit passer
 
     @field_validator("username", "password", mode="before")
     @classmethod
@@ -193,10 +197,31 @@ class CameraConfig(CameraSettings):
     plate_area: PlateAreaConfig | None = None
     spots: list[SpotConfig] = []
     zones: ZonesConfig = ZonesConfig()
-    # polygones où une personne déclenche une alerte ; vide : partout
-    alert_zone: list[Annotated[list[tuple[Fraction, Fraction]], Field(min_length=3)]] = []
+    # polygones ; sans aucun, la caméra ne voit que la propriété, sinon le reste de l'image est la rue
+    property_zone: Polygons = []
+    gate_zone: Polygons = []
+    gate_wait_s: float = Field(4, gt=0)  # au-delà, quelqu'un attend devant le portail
+    decor: list[
+        tuple[Fraction, Fraction, Fraction, Fraction]
+    ] = []  # statues : une « personne » dedans est ignorée
     check_animals: bool = False  # second avis sur les photos de personnes
     steady_glare: bool = False  # reflets pris pour des personnes
+
+    @model_validator(mode="before")
+    @classmethod
+    def _former_name(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "alert_zone" in data:
+            if "property_zone" in data:
+                raise ValueError("alert_zone est l'ancien nom de property_zone : garder un seul des deux")
+            data = {**data, "property_zone": data["alert_zone"]}
+            del data["alert_zone"]
+        return data
+
+    @model_validator(mode="after")
+    def _decor_boxes(self) -> CameraConfig:
+        for box in self.decor:
+            _check_box(box)
+        return self
 
 
 class Config(Model):
@@ -223,6 +248,11 @@ class Config(Model):
         ids = [c.id for c in self.cameras]
         if len(ids) != len(set(ids)):
             raise ValueError("deux caméras ont le même identifiant")
+        if "house" in ids:
+            raise ValueError("house est réservé à l'état de la maison")
+        cars = [s.id for c in self.cameras for s in c.spots if s.plate]
+        if len(cars) != len(set(cars)):
+            raise ValueError("deux voitures suivies ont le même identifiant de place")
         if any(len({s.id for s in c.spots}) != len(c.spots) for c in self.cameras):
             raise ValueError("deux places d'une caméra ont le même identifiant")
         if len({a.id for a in self.alerts}) != len(self.alerts):

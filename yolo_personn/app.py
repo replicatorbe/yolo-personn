@@ -15,12 +15,14 @@ from yolo_personn.models.parking import ParkedPlates
 from yolo_personn.models.repository import Repository
 from yolo_personn.services.animal_check import ModelCheck
 from yolo_personn.services.detector import Detector, YoloDetector
+from yolo_personn.services.house_reporter import HouseReporter
 from yolo_personn.services.mqtt import ConsoleTransport, MqttTransport, Transport
 from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_area import PlateAreaCollector
 from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.video import LiveSource
 from yolo_personn.services.web_server import WebServer
+from yolo_personn.views.home_assistant import house_discovery
 from yolo_personn.views.mqtt_messages import MqttView
 
 log = logging.getLogger(__name__)
@@ -75,6 +77,7 @@ class App:
             check = ModelCheck(
                 YoloDetector(config.detector.check_model, config.detector.device, config.detector.imgsz)
             )
+        self._house = HouseReporter(self._transport, view, [c.id for c in cameras])
         self._controllers = {
             c.id: CameraController(
                 c,
@@ -89,6 +92,8 @@ class App:
                 alerts=alerts,
                 parked=parked,
                 animal_check=check,
+                house=self._house,
+                alert_photo=config.mqtt.alert_photo,
             )
             for c in cameras
         }
@@ -113,13 +118,22 @@ class App:
             for c in config.cameras
         ]
         self._discovery += [
+            # une place dont la plaque est connue devient une voiture de la maison
             view.spot_discovery(
-                c.id, c.name, s.id, s.name, config.mqtt.discovery.enabled and c.enabled, bool(s.plate)
+                c.id, c.name, s.id, s.name, config.mqtt.discovery.enabled and c.enabled and not s.plate
             )
             for c in config.cameras
             for s in c.spots
         ]
         self._discovery.append(view.alert_discovery(config.mqtt.discovery.enabled and bool(config.alerts)))
+        self._discovery += house_discovery(
+            view,
+            [(c.id, s.id, s.name) for c in cameras for s in c.spots if s.plate],
+            config.mqtt.discovery.enabled,
+            gate=any(c.gate_zone for c in cameras),
+            spots=any(c.spots for c in cameras),
+            photo=config.mqtt.alert_photo and bool(config.alerts),
+        )
         self._dry_run = dry_run
 
     def run(self, stop: threading.Event) -> None:
@@ -140,6 +154,7 @@ class App:
                 self._web.stop()
             for controller in self._controllers.values():
                 controller.stop()
+            self._house.close(time.time())
             self._transport.stop()
             self._repository.close()
             log.info("arrêté")

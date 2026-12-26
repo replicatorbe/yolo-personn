@@ -156,7 +156,7 @@ def test_parked_car_is_identified_in_the_morning_without_a_passage(plate, label,
     assert plate not in caplog.text and all(plate not in m.payload for m in transport.messages)
 
 
-def test_message_and_home_assistant_state():
+def test_spot_message():
     def message(story):
         return json.loads(MqttView("b").spot("cam", "Cam", story.keeper.states[0]).payload)
 
@@ -167,16 +167,6 @@ def test_message_and_home_assistant_state():
     assert [unknown[f] for f in fields] == [True, None, None, None]
     assert [usual[f] for f in fields] == [True, "Voiture", True, None]
     assert [other[f] for f in fields] == [True, OTHER, False, OTHER]
-
-    from jinja2 import Template
-
-    def state(body, by_plate=True):
-        config = json.loads(MqttView("b").spot_discovery("cam", "Cam", "a", "A", True, by_plate).payload)
-        return Template(config["value_template"]).render(value_json=body)
-
-    vacant = message(Story().show(GRAVEL, 60))
-    assert [state(b) for b in (vacant, unknown, usual, other)] == ["OFF", "None", "ON", "OFF"]
-    assert [state(b, False) for b in (vacant, unknown)] == ["OFF", "ON"]
 
 
 def test_plate_read_by_the_controller_reaches_the_spot():
@@ -197,3 +187,31 @@ def test_plate_read_by_the_controller_reaches_the_spot():
     )
     controller.run()
     assert controller.spots[0].label == "Voiture"
+
+
+def test_each_arrival_and_departure_is_told_once_with_its_vehicle():
+    story = Story()
+    story.repository.save_vehicle(Vehicle(USUAL, "Maman", "famille"))
+    story.repository.save_vehicle(Vehicle(STRANGER, "Livreur", "livreurs"))
+    story.show(GRAVEL, 60).read(USUAL).show(CAR, 400).show(GRAVEL, 400).read(STRANGER).show(CAR, 400)
+    told = [(m.arrived, m.vehicle, m.group, m.usual) for m in story.keeper.take_movements()]
+    assert told == [
+        (True, "Voiture", "famille", True),
+        (False, "Voiture", "famille", True),
+        (True, "Livreur", "livreurs", False),
+    ]
+    assert story.keeper.take_movements() == []
+
+
+def test_the_state_at_start_is_not_an_arrival():
+    assert Story().show(CAR, 60).keeper.take_movements() == []
+
+
+def test_car_is_home_away_or_unknown():
+    def car(story):
+        return story.keeper.states[0].car
+
+    assert car(Story().show(GRAVEL, 60)) == "away"
+    assert car(Story().show(GRAVEL, 60).read(USUAL).show(CAR, 60)) == "home"
+    assert car(Story().show(GRAVEL, 60).read(STRANGER).show(CAR, 60)) == "away"
+    assert car(Story().show(GRAVEL, 60).show(CAR, 60)) == "unknown"

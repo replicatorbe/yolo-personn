@@ -105,11 +105,19 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 - `steady_glare: true` ignore 10 secondes les reflets de lampes, au cadre parfaitement fixe. Une personne immobile est
   alors signalée plus tard : à éviter sur une caméra qui donne l'alerte.
 
-## Alerter seulement chez soi
+- `decor` liste les objets fixes, comme une statue, pris pour des personnes. Une détection entièrement dans ce cadre est
+  ignorée ; une personne devant l'objet dépasse du cadre et reste vue. À refaire si la caméra tourne.
 
-`alert_zone` est une liste de polygones, en fractions de l'image. Une personne y déclenche une alerte quand ses pieds,
-c'est-à-dire le bas de son cadre, sont dedans. Ailleurs, elle reste enregistrée et photographiée. Sans zone, l'alerte vaut
-partout.
+## Chez soi, au portail, dans la rue
+
+`property_zone` et `gate_zone` sont des listes de polygones, en fractions de l'image. Ce sont les pieds, c'est-à-dire le bas
+du cadre, qui comptent.
+
+- Caméra sans aucune zone : elle ne voit que la propriété.
+- Sinon, hors des zones, c'est la rue. Une caméra tournée vers l'extérieur n'a besoin que de `gate_zone`.
+- Seule la propriété donne l'alerte ; partout, la personne reste enregistrée et photographiée.
+- Quelqu'un qui reste `gate_wait_s` secondes (4) au portail est annoncé, une fois par minute au plus.
+- `alert_zone`, l'ancien nom de `property_zone`, reste accepté.
 
 Laisser de la marge : une personne derrière une voiture ou une haie n'est vue qu'à moitié, et ses « pieds » remontent.
 Si une caméra motorisée change de position, sa zone est à refaire.

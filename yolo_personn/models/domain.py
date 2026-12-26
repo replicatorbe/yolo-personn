@@ -6,6 +6,10 @@ import math
 import uuid
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from yolo_personn.models.house import Place
 
 
 class Category(StrEnum):
@@ -75,6 +79,7 @@ class PresenceEvent:
     started_at: float
     last_seen: float
     ended_at: float | None = None
+    place: Place | None = None  # au plus près de la maison
     id: str = field(default_factory=new_event_id)
 
 

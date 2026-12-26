@@ -11,13 +11,15 @@ import numpy as np
 
 from yolo_personn.config import CameraConfig
 from yolo_personn.models.alerts import AlertBook
-from yolo_personn.models.domain import Category, Detection, PresenceEvent, Sighting
+from yolo_personn.models.domain import Box, Category, Detection, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
+from yolo_personn.models.house import GateWatch, Place, PlaceFinder, closest
 from yolo_personn.models.parking import ParkedPlates, SpotState
 from yolo_personn.models.plates import Passage
 from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.animal_check import AnimalCheck
 from yolo_personn.services.detector import Detector
+from yolo_personn.services.house_reporter import HouseReporter
 from yolo_personn.services.motion import MotionDetector
 from yolo_personn.services.mqtt import Transport
 from yolo_personn.services.photo_session import PhotoCollector
@@ -50,6 +52,8 @@ class CameraController:
         alerts: AlertBook | None = None,
         parked: ParkedPlates | None = None,
         animal_check: AnimalCheck | None = None,
+        house: HouseReporter | None = None,
+        alert_photo: bool = False,
     ):
         """`record` : False pour un essai, rien n'est alors enregistré."""
         self.config = self._config = config
@@ -69,8 +73,10 @@ class CameraController:
         self._motion = MotionDetector()
         self._spots = SpotKeeper(config.id, config.spots, parked or ParkedPlates(), repository, record)
         self._animal_check = animal_check if config.check_animals else None
-        self._alert_zone = ZoneFilter(config.alert_zone, [])
-        self._alertable: dict[Category, str] = {}  # présences entrées dans la zone d'alerte
+        self._places = PlaceFinder(config.property_zone, config.gate_zone)
+        self._gate = GateWatch(config.gate_wait_s)
+        self._house = house or HouseReporter(transport, view, [config.id])
+        self._alert_photo = alert_photo
         self._alerts = alerts or AlertBook([])
         self._tracker = Tracker(config.min_hits, config.rest_after_s, config.steady_glare)
         self._presence = PresenceEngine(config.id, config.clear_s)
@@ -107,7 +113,9 @@ class CameraController:
     def _step(self, frame: Frame | None) -> None:
         self._set_online(frame is not None)
         if frame is None:
-            self._publish(self._presence.update([], time.time()))
+            now = time.time()
+            self._publish(self._presence.update([], now))
+            self._house.people(self._config.id, [], now, self._config.clear_s)
         else:
             self.process(frame)
 
@@ -127,8 +135,10 @@ class CameraController:
         detections = self._detect(image)
         self._last = (image, detections)
         tracks = self._tracker.update(detections, frame.ts)
-        self._publish(self._presence.update(tracks, frame.ts))
-        self._alert(image, tracks, frame.ts)
+        events = self._presence.update(tracks, frame.ts)
+        self._locate(image, tracks, frame.ts)
+        self._publish(events)
+        self._alert(frame.ts)
         self._watch_spots(image, frame.ts)
         photos = []
         if self._photos is not None:
@@ -165,12 +175,21 @@ class CameraController:
             if d.category in thresholds
             and d.confidence >= thresholds[d.category]
             and zones.accepts((d.box.foot[0] / width, d.box.foot[1] / height))
+            and not (d.category is Category.PERSON and self._is_decor(d.box, width, height))
         ]
+
+    def _is_decor(self, box: Box, width: int, height: int) -> bool:
+        """Une vraie personne au même endroit dépasse du cadre de la statue."""
+        return any(
+            box.x1 >= x1 * width and box.y1 >= y1 * height and box.x2 <= x2 * width and box.y2 <= y2 * height
+            for x1, y1, x2, y2 in self._config.decor
+        )
 
     def _set_online(self, online: bool) -> None:
         if online != self._online:
             self._online = online
             self._transport.send(self._view.camera_status(self._config.id, online))
+            self._house.set_online(self._config.id, online, time.time())
 
     def _publish_plates(self, passages: list[Passage]) -> None:
         for passage in passages:
@@ -203,18 +222,40 @@ class CameraController:
                 changed += self._spots.read_on_spot(plate)
         for state in changed:
             self._transport.send(self._view.spot(self._config.id, self._config.name, state))
+            self._house.car(state)
+        for movement in self._spots.take_movements():
+            self._house.movement(movement)
 
-    def _alert(self, image: np.ndarray, tracks: list[Track], ts: float) -> None:
+    def _locate(self, image: np.ndarray, tracks: list[Track], ts: float) -> None:
+        """Retient pour chaque présence le lieu le plus proche de la maison, et informe la maison."""
         height, width = image.shape[:2]
+        gate, seen = [], set()
         for track in tracks:
             x, y = track.box.foot
-            event = self.present.get(track.category)
-            if event is not None and self._alert_zone.accepts((x / width, y / height)):
-                self._alertable[track.category] = event.id
-        present = [e for e in self.present.values() if self._alertable.get(e.category) == e.id]
+            place = self._places.at((x / width, y / height))
+            event = self._presence.open[track.category]
+            nearest = closest((event.place, place))
+            if nearest is not event.place:
+                event.place = nearest
+                if track.category in self.present:
+                    self._transport.send(self._view.attributes(event, self._config.name))
+            if track.category is Category.PERSON:
+                seen.add(place)
+                if place is Place.GATE:
+                    gate.append(track.id)
+        self._house.people(self._config.id, seen, ts, self._config.clear_s)
+        if self._gate.update(gate, ts):
+            log.info("%s : quelqu'un attend au portail", self._config.id)
+            self._house.waiting(self._config.id, self._config.name, ts)
+
+    def _alert(self, ts: float) -> None:
+        present = [e for e in self.present.values() if e.place is Place.PROPERTY]
         for alert in self._alerts.check(present, ts):
             log.info("%s : alerte %s", self._config.id, alert.rule.id)
-            self._transport.send(self._view.alert(alert, self._config.name))
+            photo = self.snapshot() if self._alert_photo else None
+            if photo is not None:  # avant l'alerte : une notification peut alors la montrer
+                self._transport.send(self._view.alert_photo(photo))
+            self._transport.send(self._view.alert(alert, self._config.name, photo is not None))
 
     @property
     def spots(self) -> list[SpotState]:

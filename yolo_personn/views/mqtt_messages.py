@@ -8,25 +8,21 @@ from datetime import datetime
 
 from yolo_personn.models.alerts import Alert
 from yolo_personn.models.domain import Category, PresenceEvent
-from yolo_personn.models.parking import SpotState
+from yolo_personn.models.house import HouseState, Place
+from yolo_personn.models.parking import Movement, SpotState
 from yolo_personn.models.plates import Passage, Vehicle
 
 SCHEMA = 1
 ONLINE, OFFLINE = "online", "offline"
 NAMES = {Category.PERSON: "Personne", Category.ANIMAL: "Animal", Category.VEHICLE: "Véhicule"}
 ANY_CAR = "{{ 'ON' if value_json.occupied else 'OFF' }}"
-# « None » : état inconnu pour Home Assistant
-USUAL_CAR = (
-    "{% if not value_json.occupied %}OFF{% elif value_json.usual is none %}None"
-    "{% else %}{{ 'ON' if value_json.usual else 'OFF' }}{% endif %}"
-)
 ICONS = {Category.PERSON: "mdi:account", Category.ANIMAL: "mdi:paw", Category.VEHICLE: "mdi:car"}
 
 
 @dataclass(frozen=True, slots=True)
 class Message:
     topic: str
-    payload: str
+    payload: str | bytes
     retain: bool
 
 
@@ -34,10 +30,18 @@ def _iso(ts: float | None) -> str | None:
     return None if ts is None else datetime.fromtimestamp(ts).astimezone().isoformat(timespec="seconds")
 
 
+def _json(payload: dict) -> str:
+    return json.dumps(payload, ensure_ascii=False)
+
+
 class MqttView:
     def __init__(self, base_topic: str, discovery_prefix: str = "homeassistant"):
-        self._base = base_topic
-        self._prefix = discovery_prefix
+        self.base = self._base = base_topic
+        self.prefix = self._prefix = discovery_prefix
+
+    @property
+    def photo_topic(self) -> str:
+        return f"{self._base}/alert/photo"
 
     @property
     def status_topic(self) -> str:
@@ -52,9 +56,9 @@ class MqttView:
     def state(self, camera_id: str, category: Category, present: bool) -> Message:
         return Message(f"{self._base}/{camera_id}/{category}/state", "ON" if present else "OFF", True)
 
-    def event(self, event: PresenceEvent, camera_name: str) -> list[Message]:
+    def _event(self, event: PresenceEvent, camera_name: str) -> str:
         ended = event.ended_at is not None
-        payload = json.dumps(
+        return _json(
             {
                 "schema": SCHEMA,
                 "id": event.id,
@@ -64,17 +68,74 @@ class MqttView:
                 "category": event.category,
                 "label": event.label,
                 "confidence": round(event.confidence, 2),
+                "place": event.place,
                 "started_at": _iso(event.started_at),
                 "ended_at": _iso(event.ended_at),
                 "duration_s": round(event.ended_at - event.started_at, 1) if ended else None,
-            },
-            ensure_ascii=False,
+            }
         )
+
+    def attributes(self, event: PresenceEvent, camera_name: str) -> Message:
+        topic = f"{self._base}/{event.camera_id}/{event.category}/attributes"
+        return Message(topic, self._event(event, camera_name), True)
+
+    def event(self, event: PresenceEvent, camera_name: str) -> list[Message]:
         return [
-            Message(f"{self._base}/{event.camera_id}/{event.category}/attributes", payload, True),
-            self.state(event.camera_id, event.category, not ended),
-            Message(f"{self._base}/{event.camera_id}/event", payload, False),
+            self.attributes(event, camera_name),
+            self.state(event.camera_id, event.category, event.ended_at is None),
+            Message(f"{self._base}/{event.camera_id}/event", self._event(event, camera_name), False),
         ]
+
+    def _house(self, topic: str, retain: bool, **fields) -> Message:
+        return Message(f"{self._base}/house/{topic}", _json({"schema": SCHEMA, **fields}), retain)
+
+    def people(self, state: HouseState) -> Message:
+        return self._house(
+            "person",
+            True,
+            **{place: place in state.places for place in Place},
+            place=state.place,
+            cameras=state.cameras,
+            complete=state.complete,
+        )
+
+    def surveillance(self, state: HouseState) -> Message:
+        return self._house("surveillance", True, complete=state.complete, offline=state.offline)
+
+    def waiting(self, camera_id: str, camera_name: str, inside: bool, at: float) -> Message:
+        """`property` : quelqu'un est déjà sur la propriété, peut-être un habitant qui sort."""
+        return self._house(
+            "gate",
+            False,
+            event_type="waiting",
+            camera=camera_id,
+            camera_name=camera_name,
+            property=inside,
+            at=_iso(at),
+        )
+
+    def car(self, spot: SpotState) -> Message:
+        return self._house(
+            f"car/{spot.spot_id}", True, name=spot.name, state=spot.car, since=_iso(spot.since)
+        )
+
+    def movement(self, m: Movement) -> Message:
+        """Sans la plaque ; jamais conservé."""
+        return self._house(
+            "movement",
+            False,
+            event_type="arrival" if m.arrived else "departure",
+            spot=m.spot_id,
+            vehicle=m.vehicle,
+            group=m.group,
+            known=m.usual is True or m.group is not None,
+            usual=m.usual,
+            at=_iso(m.at),
+        )
+
+    def alert_photo(self, image: bytes) -> Message:
+        """Jamais conservée par le broker."""
+        return Message(self.photo_topic, image, False)
 
     def plate(self, passage: Passage, camera_name: str, vehicle: Vehicle | None) -> Message:
         """Jamais conservé par le broker : une plaque est une donnée personnelle."""
@@ -114,9 +175,8 @@ class MqttView:
         )
 
     def spot_discovery(
-        self, camera_id: str, camera_name: str, spot_id: str, name: str, enabled: bool, by_plate: bool = False
+        self, camera_id: str, camera_name: str, spot_id: str, name: str, enabled: bool
     ) -> Message:
-        """`by_plate` : le capteur suit la voiture habituelle, « inconnu » si elle n'est pas identifiée."""
         root = self._base.replace("/", "_")
         uid = f"{root}_{camera_id}_spot_{spot_id}"
         topic = f"{self._prefix}/binary_sensor/{uid}/config"
@@ -127,7 +187,7 @@ class MqttView:
             "name": name,
             "unique_id": uid,
             "state_topic": source,
-            "value_template": USUAL_CAR if by_plate else ANY_CAR,
+            "value_template": ANY_CAR,
             "json_attributes_topic": source,
             "device_class": "occupancy",
             "icon": "mdi:car",
@@ -137,7 +197,7 @@ class MqttView:
         }
         return Message(topic, json.dumps(config, ensure_ascii=False), True)
 
-    def alert(self, alert: Alert, camera_name: str) -> Message:
+    def alert(self, alert: Alert, camera_name: str, photo: bool = False) -> Message:
         """Jamais conservée : une ancienne alerte ne doit pas se redéclencher à la connexion d'un client."""
         event = alert.event
         payload = {
@@ -149,6 +209,8 @@ class MqttView:
             "category": event.category,
             "label": event.label,
             "confidence": round(event.confidence, 2),
+            "place": event.place,
+            "photo": self.photo_topic if photo else None,
             "event": event.id,
             "at": _iso(alert.at),
         }
