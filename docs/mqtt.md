@@ -22,7 +22,7 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
   "camera": "entree",
   "camera_name": "Entrée",
   "category": "animal",
-  "label": "cat",
+  "label": "animal",
   "confidence": 0.81,
   "started_at": "2026-01-15T08:30:00+01:00",
   "ended_at": "2026-01-15T08:30:12+01:00",
@@ -33,6 +33,8 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 - `type` vaut `start` ou `end` ; l'`id` est commun aux deux. `ended_at` et `duration_s` valent `null` au début.
 - `ended_at` est l'heure de la dernière détection ; `OFF` est publié `clear_s` secondes plus tard.
 - Après une coupure du broker, les états courants sont republiés ; les événements manqués ne le sont pas.
+- `label` précise un véhicule (`car`, `truck`, `bicycle`…). Pour un animal il vaut toujours `animal` : l'espèce rendue
+  par le modèle était trop souvent fausse.
 - Un client doit ignorer les champs qu'il ne connaît pas.
 
 ## Plaques

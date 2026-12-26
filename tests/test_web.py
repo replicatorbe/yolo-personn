@@ -51,7 +51,7 @@ def test_every_page_renders_escaped_and_without_secret(site):
         assert response.status_code == 200, path
         assert "<b>" not in response.text and "secret" not in response.text
         assert "default-src 'self'" in response.headers["content-security-policy"]
-    assert "1ABC234" in client.get("/passages").text and "chat" in client.get("/evenements").text
+    assert "1ABC234" in client.get("/passages").text and "animal" in client.get("/evenements").text
 
 
 def test_live_image_and_state(site):

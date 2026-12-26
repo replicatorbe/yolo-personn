@@ -4,17 +4,13 @@ LABELS = {
     "person": "personne",
     "animal": "animal",
     "vehicle": "véhicule",
-    "bird": "oiseau",
-    "cat": "chat",
-    "dog": "chien",
-    "horse": "cheval",
-    "sheep": "mouton",
-    "cow": "vache",
     "bicycle": "vélo",
     "car": "voiture",
     "motorcycle": "moto",
     "bus": "bus",
     "truck": "camion",
+    # espèces gardées dans un ancien historique, souvent fausses
+    **dict.fromkeys(("bird", "cat", "dog", "horse", "sheep", "cow"), "animal"),
 }
 
 

@@ -14,15 +14,13 @@ from yolo_personn.models.domain import Box, Category, Detection
 log = logging.getLogger(__name__)
 
 VEHICLES = ("bicycle", "car", "motorcycle", "bus", "truck")
-ANIMALS = ("bird", "cat", "dog", "horse", "sheep", "cow")
-# classes improbables ici : c'est bien un animal, mais pas forcément celui annoncé
-OTHER_ANIMALS = ("elephant", "bear", "zebra", "giraffe")
+# c'est bien un animal, mais trop souvent pas celui annoncé : l'espèce n'est pas gardée
+ANIMALS = ("bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe")
 
 LABELS: dict[str, tuple[Category, str]] = {
     "person": (Category.PERSON, "person"),
     **{name: (Category.VEHICLE, name) for name in VEHICLES},
-    **{name: (Category.ANIMAL, name) for name in ANIMALS},
-    **{name: (Category.ANIMAL, "animal") for name in OTHER_ANIMALS},
+    **{name: (Category.ANIMAL, "animal") for name in ANIMALS},
 }
 
 
