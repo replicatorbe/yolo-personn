@@ -1,0 +1,21 @@
+# Exemple pour un serveur Linux : adapter l'utilisateur et le dossier, puis copier dans /etc/systemd/system/
+[Unit]
+Description=yolo-personn : détection sur les caméras
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=yolo
+WorkingDirectory=/opt/yolo/app
+ExecStart=/opt/yolo/app/.venv/bin/yolo-personn run
+# arrêt propre : les passages en cours sont enregistrés
+KillSignal=SIGINT
+TimeoutStopSec=30
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -110,12 +110,32 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 
 ## Serveur sans carte graphique
 
-Sur un processeur Intel, `uv sync --extra plates --extra intel` installe OpenVINO. Avec `device: auto`, il est alors utilisé
-tout seul : le modèle est converti au premier lancement et le journal annonce « chargé sur openvino ». Sans lui, PyTorch
-fait le même travail, plus lentement. Sur un Mac ou avec une carte NVIDIA, cette option est inutile.
+Sur un processeur Intel, sous Linux :
 
-L'essentiel du reste est le décodage des vidéos : baisser la cadence ou la définition dans la caméra allège plus que tout
-réglage de l'application.
+```bash
+uv venv --python 3.12
+UV_TORCH_BACKEND=cpu uv pip install -e ".[plates,intel]"
+```
+
+- `UV_TORCH_BACKEND=cpu` évite plusieurs gigaoctets de bibliothèques pour cartes NVIDIA.
+- `intel` ajoute OpenVINO. Avec `device: auto`, il est utilisé tout seul : le modèle est converti au premier lancement et le
+  journal annonce « chargé sur openvino ». S'il échoue, PyTorch fait le même travail, plus lentement.
+- Lancer ensuite `.venv/bin/yolo-personn run`, et non `uv run`, qui réinstallerait la version pour cartes graphiques.
+
+Sur un Mac ou avec une carte NVIDIA, `uv sync` suffit et OpenVINO est inutile.
+
+Pour démarrer avec le serveur, adapter [deploy/yolo-personn.service](../deploy/yolo-personn.service), puis :
+
+```bash
+sudo cp deploy/yolo-personn.service /etc/systemd/system/
+sudo systemctl enable --now yolo-personn
+journalctl -u yolo-personn -f
+```
+
+L'interface web n'écoute que sur le serveur. Pour l'ouvrir depuis un autre ordinateur : `ssh -L 8080:127.0.0.1:8080 serveur`,
+puis http://127.0.0.1:8080. Une seule instance doit publier à la fois : pour développer à côté, utiliser `run --dry-run`.
+
+Le décodage des vidéos pèse autant que la détection : baisser la cadence ou la définition dans la caméra allège vraiment.
 
 ## Véhicules de la rue
 

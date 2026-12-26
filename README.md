@@ -29,8 +29,19 @@ flux RTSP → mouvement → YOLO → suivi et zones → présence → MQTT
 
 Prérequis : macOS ou Linux, [uv](https://docs.astral.sh/uv/), un broker MQTT et des caméras RTSP.
 
+L'application choisit seule le moteur le plus rapide de l'ordinateur (`device: auto`). Installer selon la machine :
+
+| Machine | Calcul | Installation |
+|---|---|---|
+| Mac Apple Silicon | puce graphique (Metal) | `uv sync` |
+| PC avec carte NVIDIA | carte graphique (CUDA) | `uv sync` |
+| Serveur Intel sans carte graphique | processeur (OpenVINO) | voir [Serveur sans carte graphique](docs/utilisation.md#serveur-sans-carte-graphique) |
+
+Exemple mesuré : 8 caméras sur un Intel i3-9300, dans un conteneur de 2 cœurs, occupent environ un cœur et 1,3 Go de mémoire.
+
+Puis préparer les réglages :
+
 ```bash
-uv sync
 cp .env.example .env                               # adresses et identifiants
 cp config/config.example.yaml config/config.yaml   # caméras et réglages
 ```
