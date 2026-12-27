@@ -222,3 +222,29 @@ def test_departure_time_survives_a_short_restart():
     again = Story(first.repository, start=first.ts + 60).show(GRAVEL, 30)
     assert again.keeper.states[0].since == first.keeper.states[0].since == 1260
     assert len(again.history) == 2 and again.keeper.take_movements() == []
+
+
+def veil_comes(story):
+    """Le soleil efface peu à peu le gravier, sans saut ; il en reste un dixième, comme sous une voiture."""
+    for share in np.geomspace(1, 0.1, 40):
+        story.show(hazy(share), 5)
+    return story.show(hazy(0.1), 200)
+
+
+def hazy(share):
+    return (GRAVEL * share + CAR.astype(float) * (1 - share)).astype(np.uint8)
+
+
+def test_a_return_through_the_veil_is_proved_by_the_plate():
+    story = veil_comes(Story().show(GRAVEL, 60))
+    assert not story.keeper.states[0].occupied
+    read_at = story.ts
+    state = story.read(USUAL).show(hazy(0.1), 30).keeper.states[0]
+    assert (state.occupied, state.label, state.since) == (True, "Voiture", read_at)
+    story = veil_comes(Story().show(GRAVEL, 60)).read(STRANGER).show(hazy(0.1), 60)
+    assert not story.keeper.states[0].occupied
+
+
+def test_the_plate_read_on_leaving_is_not_a_return():
+    story = Story().read(USUAL).show(CAR, 60).show(GRAVEL, 20).read(USUAL)
+    assert not veil_comes(story).keeper.states[0].occupied

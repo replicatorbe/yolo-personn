@@ -76,7 +76,7 @@ class SpotKeeper:
         changed = []
         for spot, watcher in self._watchers:
             before = watcher.state
-            state = watcher.update(image, ts)
+            state = watcher.update(image, ts, self._read_at(spot, ts))
             if state is not None:
                 changed.append(self._changed(spot, watcher, before, state, ts))
             elif before is not None and before.unidentified and ts - (before.since or 0) <= LATE_S:
@@ -129,6 +129,12 @@ class SpotKeeper:
             reads.append((self._foreign[1], self._foreign[0]))
         reads = [(at, plate) for at, plate in reads if start <= at <= end]
         return max(reads)[1] if reads else None
+
+    def _read_at(self, spot: SpotConfig, ts: float) -> float | None:
+        """Voiture habituelle lue à l'instant, hors de son propre départ."""
+        left = self._left.get(spot.id, float("-inf")) + LEAVING_S
+        read_at = self._parked.last_seen(spot.plate) if spot.plate else float("-inf")
+        return read_at if read_at >= max(ts - BEFORE_S, left) else None
 
     def _arrival(self, spot: SpotConfig, state: SpotState) -> str | None:
         if not spot.plate or state.since is None:

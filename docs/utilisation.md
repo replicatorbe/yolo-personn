@@ -92,6 +92,7 @@ départ, ou sur place avec `plate_area` si la caméra n'a qu'une seule place.
 
 5. Si le soleil voile parfois l'objectif, ajouter `ground` : un carré du même sol, au soleil comme la place, que la voiture
    ne couvre jamais. Sous le voile, la place vide paraît lisse ; elle est alors comparée à ce sol, et un départ reste vu.
+   Un retour sous un voile épais demande que la plaque (`plate`) soit lue par une des caméras.
 
 Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 

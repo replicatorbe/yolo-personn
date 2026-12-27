@@ -102,8 +102,11 @@ class SpotWatcher:
             return None
         return value < threshold
 
-    def update(self, image: np.ndarray, ts: float) -> SpotState | None:
-        """Rend le nouvel état quand il change, sinon None."""
+    def update(self, image: np.ndarray, ts: float, read_at: float | None = None) -> SpotState | None:
+        """Rend le nouvel état quand il change, sinon None.
+
+        `read_at` : plaque de la voiture habituelle lue à l'instant ; une arrivée se passe alors de saut.
+        """
         if ts - self._sampled < SAMPLE_S:
             return None
         value = self.grain = texture(image, self._config.box)
@@ -122,9 +125,12 @@ class SpotWatcher:
             return None
         moved_at = self._moved_at if occupied else max(self._moved_at, self._cleared_at)
         sudden = self.state is None or self._candidate_at - moved_at < MOVE_MEMORY_S
-        if ts - self._candidate_at < (CONFIRM_S if sudden else SETTLED_S):
+        since = self._candidate_at
+        if not sudden and occupied and read_at is not None:
+            sudden, since = True, max(since, read_at)
+        if ts - since < (CONFIRM_S if sudden else SETTLED_S):
             return None
-        since = None if self.state is None else self._candidate_at
+        since = None if self.state is None else since
         self.state = SpotState(
             self._config.id, self._config.name, occupied, since, by_plate=bool(self._config.plate)
         )
