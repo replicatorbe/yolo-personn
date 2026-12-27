@@ -109,6 +109,10 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 - `check_animals: true` demande un second avis à un modèle plus précis (`detector.check_model`, 44 Mo, téléchargé au
   premier lancement) : la photo d'un animal pris pour une personne est classée « animal ». Présence et alerte ne changent
   pas, car ce modèle se trompe parfois sur de vraies personnes la nuit. À réserver aux caméras où passe un animal.
+- `check_people: true` demande ce second avis avant d'annoncer une personne : elle est écartée si le modèle voit nettement un
+  animal et aucune personne au même endroit. Il réduit les fausses alertes sans les supprimer, et peut retarder l'annonce de
+  quelqu'un déjà penché. Sans effet sur une image de nuit en noir et blanc. À réserver à une caméra où un animal passe tout
+  près : l'avis prend une demi-seconde sur un petit processeur.
 - `steady_glare: true` ignore 10 secondes les reflets de lampes, au cadre parfaitement fixe. Une personne immobile est
   alors signalée plus tard : à éviter sur une caméra qui donne l'alerte.
 

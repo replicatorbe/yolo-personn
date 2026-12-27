@@ -7,8 +7,9 @@ from yolo_personn.config import CameraConfig
 from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.models.domain import Category
 from yolo_personn.models.repository import Repository
-from yolo_personn.services.animal_check import ModelCheck
+from yolo_personn.services.animal_check import ModelCheck, PersonFilter
 from yolo_personn.services.photo_store import PhotoStore
+from yolo_personn.services.tracker import Tracker
 from yolo_personn.views.mqtt_messages import MqttView
 
 DOG = det(Category.ANIMAL, conf=0.6, label="dog")
@@ -38,3 +39,75 @@ def test_photo_is_kept_as_an_animal_and_the_presence_is_unchanged(tmp_path, aske
     (visit,) = repository.visits()
     assert visit.label == ("dog" if asked else "person") and visit.photo_id
     assert [e.category for e in repository.events()] == [Category.PERSON]
+
+
+COLOUR = np.zeros((90, 160, 3), np.uint8)
+COLOUR[..., 0] = 200
+
+
+class Opinions:
+    """Second avis dicté par le test, et compté."""
+
+    def __init__(self):
+        self.found, self.asked = [], 0
+
+    def detect(self, image):
+        self.asked += 1
+        return self.found
+
+
+def watch(opinions, image=COLOUR):
+    tracker, people = Tracker(), PersonFilter(opinions)
+
+    def show(ts, x):
+        """Quelqu'un marche ; rend vrai s'il est annoncé."""
+        opinions.found = [det(d.category, x=x, conf=d.confidence) for d in opinions.found]
+        return bool(people.keep(image, tracker.update([det(x=x, conf=0.7)], ts), ts))
+
+    return show
+
+
+def test_a_clear_animal_is_not_announced_until_a_clear_person_is_seen():
+    opinions = Opinions()
+    show = watch(opinions)
+    opinions.found = [det(Category.ANIMAL, conf=0.7)]
+    assert not any(show(100 + i / 4, 10 + i) for i in range(12))
+    opinions.found = [det(conf=0.4)]  # hésitant, juste après l'animal
+    assert not any(show(103 + i / 4, 22 + i) for i in range(4))
+    opinions.found = [det(conf=0.7)]
+    assert any(show(104 + i / 4, 26 + i) for i in range(4))
+
+
+@pytest.mark.parametrize(
+    "found",
+    [[], [det(conf=0.3)], [det(Category.ANIMAL, conf=0.8), det(conf=0.2)], [det(Category.ANIMAL, conf=0.4)]],
+)
+def test_when_unsure_the_person_is_announced_at_once_and_asked_only_once(found):
+    opinions = Opinions()
+    show = watch(opinions)
+    opinions.found = found
+    assert [show(100 + i / 4, 10 + i) for i in range(20)] == [False, False] + [True] * 18
+    assert opinions.asked == 1
+
+
+def test_at_night_nobody_is_ever_held_back():
+    opinions = Opinions()
+    show = watch(opinions, np.zeros((90, 160, 3), np.uint8))
+    opinions.found = [det(Category.ANIMAL, conf=0.9)]
+    assert any(show(100 + i / 4, 10 + i) for i in range(4))
+    assert opinions.asked == 0
+
+
+@pytest.mark.parametrize("asked", [True, False])
+def test_presence_uses_the_second_opinion_only_where_asked(asked):
+    repository, opinions = Repository(":memory:"), Opinions()
+    opinions.found = [det(Category.ANIMAL, conf=0.9)]
+    frames = still(20)
+    for frame in frames:
+        frame.image[..., 0] = 200
+    CameraController(
+        CameraConfig(id="cam", name="Cam", url="x", check_people=asked), ListSource(frames),
+        ScriptedDetector([det(conf=0.8)]), FakeTransport(), MqttView("base"), repository,
+        animal_check=opinions,
+    ).run()  # fmt: skip
+    assert [e.category for e in repository.events()] == ([] if asked else [Category.PERSON])

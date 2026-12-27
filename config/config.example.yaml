@@ -89,6 +89,7 @@ cameras:
     # decor:                # statues prises pour des personnes : gauche, haut, droite, bas, un peu plus grand que l'objet
     #   - [0.70, 0.60, 0.76, 0.75]
     check_animals: true     # second avis : photo d'un animal pris pour une personne
+    # check_people: true    # second avis avant d'annoncer une personne, là où un animal passe tout près
     # steady_glare: true    # reflets de lampes pris pour des personnes
 
   - id: allee

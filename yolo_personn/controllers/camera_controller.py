@@ -19,7 +19,7 @@ from yolo_personn.models.house import GateWatch, Place, PlaceFinder, closest
 from yolo_personn.models.parking import ParkedPlates, SpotState
 from yolo_personn.models.plates import Passage, Vehicle
 from yolo_personn.models.repository import Repository, identify
-from yolo_personn.services.animal_check import AnimalCheck
+from yolo_personn.services.animal_check import AnimalCheck, PersonFilter
 from yolo_personn.services.detector import Detector
 from yolo_personn.services.gate_vehicle import GateVehicleWatch
 from yolo_personn.services.house_reporter import HouseReporter
@@ -91,6 +91,7 @@ class CameraController:
             GateVehicleWatch(config.id, stop.zone, stop.wait_s, look or VehicleLook()) if stop else None
         )
         self._animal_check = animal_check if config.check_animals else None
+        self._people = PersonFilter(animal_check) if animal_check and config.check_people else None
         self._places = PlaceFinder(config.property_zone, config.gate_zone)
         self._gate = GateWatch(config.gate_wait_s)
         self._house = house or HouseReporter(transport, view, [config.id])
@@ -154,6 +155,8 @@ class CameraController:
         detections = self._detect(image)
         self._last = (image, detections)
         tracks = self._tracker.update(detections, frame.ts)
+        if self._people is not None:
+            tracks = self._people.keep(image, tracks, frame.ts)
         events = self._presence.update(tracks, frame.ts)
         self._locate(image, tracks, frame.ts)
         self._publish(events)
