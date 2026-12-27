@@ -194,5 +194,8 @@ du cadre, qui comptent.
 - Quelqu'un qui reste `gate_wait_s` secondes (4) au portail est annoncé, une fois par minute au plus.
 - `alert_zone`, l'ancien nom de `property_zone`, reste accepté.
 
+Devant un portail, tracer `property_zone` le long du rail, sur une image prise portail ouvert : sinon, un visiteur qui
+attend dehors compte comme entré.
+
 Laisser de la marge : une personne derrière une voiture ou une haie n'est vue qu'à moitié, et ses « pieds » remontent.
 Si une caméra motorisée change de position, sa zone est à refaire.
