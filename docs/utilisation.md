@@ -90,6 +90,9 @@ départ, ou sur place avec `plate_area` si la caméra n'a qu'une seule place.
 4. Mesurer surtout la place **vide, de nuit et par temps de pluie** : un gravier mouillé et mal éclairé devient presque
    aussi lisse qu'une voiture. Si les deux valeurs se rapprochent, déplacer `box` vers un endroit mieux éclairé.
 
+5. Si le soleil voile parfois l'objectif, ajouter `ground` : un carré du même sol, au soleil comme la place, que la voiture
+   ne couvre jamais. Sous le voile, la place vide paraît lisse ; elle est alors comparée à ce sol, et un départ reste vu.
+
 Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 
 ## Fausses personnes

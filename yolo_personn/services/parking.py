@@ -24,6 +24,14 @@ SUDDEN_RATIO = 6.5
 INFRARED_SUDDEN_RATIO = 2.0  # de nuit, pas de soleil, et une voiture change bien moins le grain
 SUDDEN_SAMPLES = 10
 MOVE_MEMORY_S = 120.0
+# Le soleil sur l'objectif efface le grain partout : la place est alors comparée au sol voisin.
+VEIL = 100.0  # luminosité du point le plus sombre du sol : 38 à 99 par temps clair, moins de 75 la nuit
+VEILED_GROUND = 0.018  # sol encore lisible ; en dessous, gouttes ou voile trop épais
+VEILED_EMPTY, VEILED_DOUBT = (
+    0.3,
+    0.2,
+)  # part du grain du sol : 0.19 au plus avec une voiture, 0.34 au moins sans
+VEILED_SUDDEN_RATIO = 2.5
 GAP_S = 5.0  # images manquantes : le mouvement a pu échapper
 SETTLED_S = 7200.0  # sans mouvement vu, un état aussi durable finit par être admis
 
@@ -33,8 +41,7 @@ def is_infrared(image: np.ndarray) -> bool:
     return float(np.abs(sample[..., 0] - sample[..., 2]).mean()) < 3
 
 
-def texture(image: np.ndarray, box: tuple[float, float, float, float]) -> float:
-    """Grain de la zone, rapporté à sa luminosité."""
+def _grey(image: np.ndarray, box: tuple[float, float, float, float]) -> np.ndarray:
     height, width = image.shape[:2]
     x1, y1, x2, y2 = box
     crop = image[int(y1 * height) : int(y2 * height), int(x1 * width) : int(x2 * width)]
@@ -42,9 +49,17 @@ def texture(image: np.ndarray, box: tuple[float, float, float, float]) -> float:
         scale = WIDTH / width
         size = (max(1, round(crop.shape[1] * scale)), max(1, round(crop.shape[0] * scale)))
         crop = cv2.resize(crop, size, interpolation=cv2.INTER_AREA)
-    grey = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    return cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+
+def _grain(grey: np.ndarray) -> float:
     grain = np.abs(grey - cv2.GaussianBlur(grey, (0, 0), GRAIN))
     return float(np.percentile(grain, 75) / (grey.mean() + 5))
+
+
+def texture(image: np.ndarray, box: tuple[float, float, float, float]) -> float:
+    """Grain de la zone, rapporté à sa luminosité."""
+    return _grain(_grey(image, box))
 
 
 class SpotWatcher:
@@ -57,6 +72,17 @@ class SpotWatcher:
         self._sampled = float("-inf")
         self._recent: deque[float] = deque(maxlen=SUDDEN_SAMPLES)
         self._moved_at = float("-inf")
+        self._cleared_at = float("-inf")  # saut du grain vu sous voile : ne vaut que pour un départ
+
+    def _veiled_share(self, image: np.ndarray, value: float, infrared: bool) -> float | None:
+        """Sous voile, grain de la place rapporté à celui du sol voisin ; sinon None."""
+        if self._config.ground is None or infrared:
+            return None
+        ground = _grey(image, self._config.ground)
+        grain = _grain(ground)
+        if np.percentile(ground, 1) < VEIL or grain < VEILED_GROUND:
+            return None
+        return value / grain
 
     def _watch_movement(self, value: float, ts: float, ratio: float) -> None:
         if ts - self._sampled > GAP_S and self._recent:
@@ -66,7 +92,9 @@ class SpotWatcher:
         if max(self._recent) > ratio * min(self._recent):
             self._moved_at = ts
 
-    def _verdict(self, value: float, infrared: bool) -> bool | None:
+    def _verdict(self, value: float, infrared: bool, share: float | None) -> bool | None:
+        if share is not None and share >= VEILED_DOUBT:
+            return False if share >= VEILED_EMPTY else None
         config = self._config
         night = infrared and config.infrared_threshold is not None
         threshold = config.infrared_threshold if night else config.threshold
@@ -82,14 +110,18 @@ class SpotWatcher:
         infrared = is_infrared(image)
         self._watch_movement(value, ts, INFRARED_SUDDEN_RATIO if infrared else SUDDEN_RATIO)
         self._sampled = ts
-        occupied = self._verdict(value, infrared)
+        share = self._veiled_share(image, value, infrared)
+        if share is not None and value > VEILED_SUDDEN_RATIO * min(self._recent):
+            self._cleared_at = ts
+        occupied = self._verdict(value, infrared, share)
         if occupied is None or (self.state is not None and occupied == self.state.occupied):
             self._candidate = None
             return None
         if occupied != self._candidate:
             self._candidate, self._candidate_at = occupied, ts
             return None
-        sudden = self.state is None or self._candidate_at - self._moved_at < MOVE_MEMORY_S
+        moved_at = self._moved_at if occupied else max(self._moved_at, self._cleared_at)
+        sudden = self.state is None or self._candidate_at - moved_at < MOVE_MEMORY_S
         if ts - self._candidate_at < (CONFIRM_S if sudden else SETTLED_S):
             return None
         since = None if self.state is None else self._candidate_at

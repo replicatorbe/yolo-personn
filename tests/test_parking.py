@@ -61,6 +61,43 @@ def test_glare_is_not_an_arrival_but_a_lasting_state_is_accepted():
     assert [occupied for occupied, _ in film.show(scene(1), 4500)] == [False, True]
 
 
+GROUND = (0.6, 0.4, 0.8, 0.7)
+
+
+def veiled(place, ground=8.0, light=160.0):
+    """Image voilée : claire et peu contrastée ; `place` et `ground` sont les grains."""
+    image = scene(ground, light)
+    image[:, :160] = scene(place, light)[:, :160]
+    return image
+
+
+def test_a_departure_is_seen_through_the_veil():
+    assert texture(veiled(6), BOX) < 0.05  # sous le seuil : la place vide ressemble à une voiture
+    film = Film(ground=GROUND)
+    film.show(veiled(1), 60)
+    assert film.show(veiled(6), 60)[1:] == [(False, 60)]
+    assert film.show(veiled(3, ground=4), 600)[2:] == []  # le voile s'épaissit
+    assert Film().show(veiled(6), 60) == [(True, None)]
+    assert Film(ground=GROUND).show(veiled(6), 60) == [(False, None)]
+
+
+def test_the_veil_alone_moves_no_car():
+    film = Film(ground=GROUND)
+    film.show(scene(1), 30)
+    for ground in (12, 8, 4, 2, 1, 4, 8):
+        film.show(veiled(1, ground), 60)
+    film.show(veiled(2), 60)  # doute
+    film.show(veiled(1), 5)
+    film.show(veiled(6), 10)  # un piéton
+    film.show(veiled(1), 60)
+    assert film.changes == [(True, None)]
+
+
+def test_a_dark_or_unreadable_ground_changes_nothing():
+    for image in (veiled(2, 3, light=60), veiled(1, 1.2)):
+        assert Film(ground=GROUND).show(image, 60) == Film().show(image, 60) == [(True, None)]
+
+
 def test_change_during_a_lost_stream_is_accepted():
     film = Film()
     film.show(GRAVEL, 200)
