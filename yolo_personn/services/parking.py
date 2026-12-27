@@ -34,6 +34,7 @@ VEILED_EMPTY, VEILED_DOUBT = (
 VEILED_SUDDEN_RATIO = 2.5
 GAP_S = 5.0  # images manquantes : le mouvement a pu échapper
 SETTLED_S = 7200.0  # sans mouvement vu, un état aussi durable finit par être admis
+CLEAR_S = 300.0  # le voile lisse l'image, il n'ajoute pas de grain : du sol vu aussi longtemps est du sol
 
 
 def is_infrared(image: np.ndarray) -> bool:
@@ -109,8 +110,9 @@ class SpotWatcher:
         """
         if ts - self._sampled < SAMPLE_S:
             return None
-        value = self.grain = texture(image, self._config.box)
         infrared = is_infrared(image)
+        box = (infrared and self._config.infrared_box) or self._config.box
+        value = self.grain = texture(image, box)
         self._watch_movement(value, ts, INFRARED_SUDDEN_RATIO if infrared else SUDDEN_RATIO)
         self._sampled = ts
         share = self._veiled_share(image, value, infrared)
@@ -128,7 +130,7 @@ class SpotWatcher:
         since = self._candidate_at
         if not sudden and occupied and read_at is not None:
             sudden, since = True, max(since, read_at)
-        if ts - since < (CONFIRM_S if sudden else SETTLED_S):
+        if ts - since < (CONFIRM_S if sudden else SETTLED_S if occupied else CLEAR_S):
             return None
         since = None if self.state is None else since
         self.state = SpotState(

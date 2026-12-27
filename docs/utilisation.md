@@ -90,8 +90,11 @@ départ, ou sur place avec `plate_area` si la caméra n'a qu'une seule place.
 4. Mesurer surtout la place **vide, de nuit et par temps de pluie** : un gravier mouillé et mal éclairé devient presque
    aussi lisse qu'une voiture. Si les deux valeurs se rapprochent, déplacer `box` vers un endroit mieux éclairé.
 
-5. Si le soleil voile parfois l'objectif, ajouter `ground` : un carré du même sol, au soleil comme la place, que la voiture
+5. Au soleil bas, essayer d'abord plusieurs `box` : le coin le plus ébloui est le pire. `infrared_box` permet de garder une
+   autre zone la nuit. Un départ sans changement brusque est annoncé au bout de 5 minutes.
+6. Si le soleil voile parfois l'objectif, ajouter `ground` : un carré du même sol, au soleil comme la place, que la voiture
    ne couvre jamais. Sous le voile, la place vide paraît lisse ; elle est alors comparée à ce sol, et un départ reste vu.
+   À vérifier sur des images voilées avec la voiture : si l'image est sombre et bruitée, ne pas utiliser `ground`.
    Un retour sous un voile épais demande que la plaque (`plate`) soit lue par une des caméras.
 
 Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.

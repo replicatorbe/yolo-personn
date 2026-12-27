@@ -144,6 +144,7 @@ class SpotConfig(Model):
     box: tuple[Fraction, Fraction, Fraction, Fraction]  # gauche, haut, droite, bas
     threshold: float = Field(0.05, gt=0)  # grain au-dessus duquel la place est vide
     infrared_threshold: float | None = Field(None, gt=0)  # idem quand la caméra passe en noir et blanc
+    infrared_box: tuple[Fraction, Fraction, Fraction, Fraction] | None = None  # zone de nuit, si autre
     # sol voisin jamais couvert, pour voir un départ quand le soleil voile l'objectif
     ground: tuple[Fraction, Fraction, Fraction, Fraction] | None = None
     plate: str = ""  # voiture habituelle : garée, elle n'est plus comptée comme un passage
@@ -151,8 +152,11 @@ class SpotConfig(Model):
     @model_validator(mode="after")
     def _ordered(self) -> SpotConfig:
         _check_box(self.box)
-        if self.ground is not None:
-            _check_box(self.ground)
+        for box in (self.ground, self.infrared_box):
+            if box is not None:
+                _check_box(box)
+        if self.infrared_box is not None and self.infrared_threshold is None:
+            raise ValueError("infrared_box demande infrared_threshold")
         return self
 
 

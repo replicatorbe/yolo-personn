@@ -112,6 +112,24 @@ def test_infrared_has_its_own_threshold():
     assert Film(infrared_threshold=0.01).show(grey, 30) == [(False, None)]
 
 
+def test_a_slow_departure_is_admitted_sooner_than_a_slow_arrival():
+    film = Film()
+    film.show(scene(3), 60)  # voiture sous le voile
+    assert texture(scene(8), BOX) < 6.5 * texture(scene(3), BOX)  # trop peu pour un saut
+    assert film.show(scene(8), 290) == [(True, None)]
+    assert film.show(scene(8), 30)[1:] == [(False, 60)]
+    assert film.show(scene(3), 3000)[2:] == []
+
+
+def test_the_night_may_use_another_box():
+    smooth, night = (0.6, 0.4, 0.8, 0.7), scene(15, light=60, colour=False)
+    night[:, 160:] = 60  # lisse à droite, gravier à gauche
+    settings = {"infrared_threshold": 0.03}
+    assert Film(**settings).show(night, 30) == [(False, None)]
+    assert Film(**settings, infrared_box=smooth).show(night, 30) == [(True, None)]
+    assert Film(**settings, infrared_box=smooth).show(GRAVEL, 30) == [(False, None)]
+
+
 def test_spot_message_is_retained_and_matches_discovery():
     film = Film()
     film.show(CAR, 30)
