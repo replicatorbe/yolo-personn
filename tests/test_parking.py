@@ -121,6 +121,18 @@ def test_a_slow_departure_is_admitted_sooner_than_a_slow_arrival():
     assert film.show(scene(3), 3000)[2:] == []
 
 
+def test_a_parked_car_does_not_leave_at_dawn():
+    parked, dawn = (scene(g, light=60, colour=False) for g in (3, 5))
+    threshold = (texture(parked, BOX) * texture(dawn, BOX)) ** 0.5
+    film = Film(infrared_threshold=threshold)
+    film.show(parked, 60)
+    for grain in (3.5, 4, 4.5):
+        film.show(scene(grain, light=60, colour=False), 60)
+    assert film.show(dawn, 1200) == [(True, None)]  # le jour se lève, l'image est encore en noir et blanc
+    assert film.show(scene(8), 200) == [(True, None)]  # l'attente de la nuit ne compte pas
+    assert [occupied for occupied, _ in film.show(scene(8), 200)] == [True, False]
+
+
 def test_the_night_may_use_another_box():
     smooth, night = (0.6, 0.4, 0.8, 0.7), scene(15, light=60, colour=False)
     night[:, 160:] = 60  # lisse à droite, gravier à gauche

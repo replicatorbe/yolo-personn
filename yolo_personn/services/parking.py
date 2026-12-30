@@ -34,7 +34,9 @@ VEILED_EMPTY, VEILED_DOUBT = (
 VEILED_SUDDEN_RATIO = 2.5
 GAP_S = 5.0  # images manquantes : le mouvement a pu échapper
 SETTLED_S = 7200.0  # sans mouvement vu, un état aussi durable finit par être admis
-CLEAR_S = 300.0  # le voile lisse l'image, il n'ajoute pas de grain : du sol vu aussi longtemps est du sol
+# le voile lisse l'image, il n'ajoute pas de grain : du sol vu aussi longtemps de jour est du sol.
+# En noir et blanc, à l'aube, la carrosserie prend peu à peu du grain : ce délai ne vaut pas.
+CLEAR_S = 300.0
 
 
 def is_infrared(image: np.ndarray) -> bool:
@@ -73,6 +75,7 @@ class SpotWatcher:
         self._sampled = float("-inf")
         self._recent: deque[float] = deque(maxlen=SUDDEN_SAMPLES)
         self._moved_at = float("-inf")
+        self._infrared: bool | None = None
         self._cleared_at = float("-inf")  # saut du grain vu sous voile : ne vaut que pour un départ
 
     def _veiled_share(self, image: np.ndarray, value: float, infrared: bool) -> float | None:
@@ -111,6 +114,8 @@ class SpotWatcher:
         if ts - self._sampled < SAMPLE_S:
             return None
         infrared = is_infrared(image)
+        if infrared != self._infrared:  # une attente commencée la nuit ne vaut pas pour le jour
+            self._infrared, self._candidate = infrared, None
         box = (infrared and self._config.infrared_box) or self._config.box
         value = self.grain = texture(image, box)
         self._watch_movement(value, ts, INFRARED_SUDDEN_RATIO if infrared else SUDDEN_RATIO)
@@ -130,7 +135,8 @@ class SpotWatcher:
         since = self._candidate_at
         if not sudden and occupied and read_at is not None:
             sudden, since = True, max(since, read_at)
-        if ts - since < (CONFIRM_S if sudden else SETTLED_S if occupied else CLEAR_S):
+        slow = SETTLED_S if occupied or infrared else CLEAR_S
+        if ts - since < (CONFIRM_S if sudden else slow):
             return None
         since = None if self.state is None else since
         self.state = SpotState(
