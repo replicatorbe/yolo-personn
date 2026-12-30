@@ -75,7 +75,9 @@ class App:
         self._config = config
         alerts = AlertBook(a.rule() for a in config.alerts)  # partagé : le délai vaut pour toutes les caméras
         check = None
-        if any(c.check_people or (c.check_animals and c.photos) for c in cameras):
+        if any(a.confirm for a in config.alerts) or any(
+            c.check_people or (c.check_animals and c.photos) for c in cameras
+        ):
             check = ModelCheck(
                 YoloDetector(config.detector.check_model, config.detector.device, config.detector.imgsz)
             )

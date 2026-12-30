@@ -53,6 +53,7 @@ alerts:                     # facultatif : message sur yolo-personn/alert
     from: "23:00"           # heure locale ; from égal à to : toute la journée
     to: "06:00"
     repeat_s: 300           # délai minimal entre deux alertes, toutes caméras confondues
+    # confirm: [jardin]     # caméras extérieures : un modèle plus précis doit aussi voir la personne
 
 cameras:
   - id: entree              # utilisé dans les sujets MQTT : a-z, 0-9, _ et -

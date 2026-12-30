@@ -5,6 +5,7 @@ from test_controller import ListSource, ScriptedDetector, still
 
 from yolo_personn.config import CameraConfig
 from yolo_personn.controllers.camera_controller import CameraController
+from yolo_personn.models.alerts import AlertBook, AlertRule
 from yolo_personn.models.domain import Category
 from yolo_personn.models.repository import Repository
 from yolo_personn.services.animal_check import ModelCheck, PersonFilter
@@ -111,3 +112,51 @@ def test_presence_uses_the_second_opinion_only_where_asked(asked):
         animal_check=opinions,
     ).run()  # fmt: skip
     assert [e.category for e in repository.events()] == ([] if asked else [Category.PERSON])
+
+
+def alerts(opinions, confirm=("cam",)):
+    rule = AlertRule("n", "N", frozenset({Category.PERSON}), frozenset(), 0, 0, 0, frozenset(confirm))
+    transport, repository = FakeTransport(), Repository(":memory:")
+    CameraController(
+        CameraConfig(id="cam", name="Cam", url="x"), ListSource(still(20)), ScriptedDetector([det(conf=0.8)]),
+        transport, MqttView("base"), repository, alerts=AlertBook([rule]), animal_check=opinions,
+    ).run()  # fmt: skip
+    assert [e.category for e in repository.events()] == [Category.PERSON]  # la présence ne change jamais
+    return [m.topic for m in transport.messages].count("base/alert")
+
+
+def test_an_alert_waits_until_the_precise_model_sees_someone():
+    class Late(Opinions):
+        def detect(self, image):
+            found = super().detect(image)
+            return found if self.asked > 3 else []
+
+    nobody, elsewhere, faint, late = Opinions(), Opinions(), Opinions(), Late()
+    elsewhere.found = [det(x=500, conf=0.9)]
+    faint.found = late.found = [det(conf=0.12)]
+    assert [alerts(o) for o in (nobody, elsewhere, faint, late)] == [0, 0, 1, 1]
+    assert nobody.asked > 3 and faint.asked == 1
+    assert alerts(nobody, confirm=()) == 1
+
+
+def test_the_alert_is_sent_when_no_opinion_can_be_given():
+    class Broken(Opinions):
+        def detect(self, image):
+            raise RuntimeError("boom")
+
+    assert alerts(Broken()) == 1
+
+
+def test_a_passer_by_does_not_confirm_a_reflection_on_the_property():
+    passer, reflection = det(x=20, y=50, h=200, conf=0.8), det(x=500, y=250, h=200, conf=0.8)
+    opinions = Opinions()
+    for found, expected in (([passer], 0), ([passer, reflection], 1)):
+        opinions.found = found
+        rule = AlertRule("n", "N", frozenset({Category.PERSON}), frozenset(), 0, 0, 0, frozenset({"cam"}))
+        transport = FakeTransport()
+        CameraController(
+            CameraConfig(id="cam", name="Cam", url="x", property_zone=[[(0, 0.6), (1, 0.6), (1, 1), (0, 1)]]),
+            ListSource(still(20)), ScriptedDetector([passer, reflection]), transport, MqttView("base"),
+            Repository(":memory:"), alerts=AlertBook([rule]), animal_check=opinions,
+        ).run()  # fmt: skip
+        assert [m.topic for m in transport.messages].count("base/alert") == expected

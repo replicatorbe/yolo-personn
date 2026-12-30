@@ -91,7 +91,8 @@ départ, ou sur place avec `plate_area` si la caméra n'a qu'une seule place.
    aussi lisse qu'une voiture. Si les deux valeurs se rapprochent, déplacer `box` vers un endroit mieux éclairé.
 
 5. Au soleil bas, essayer d'abord plusieurs `box` : le coin le plus ébloui est le pire. `infrared_box` permet de garder une
-   autre zone la nuit. Un départ sans changement brusque est annoncé au bout de 5 minutes.
+   autre zone la nuit. De jour, un départ sans changement brusque est annoncé au bout de 5 minutes ; en noir et blanc,
+   au bout de 2 heures, car à l'aube la carrosserie prend peu à peu l'aspect du sol.
 6. Si le soleil voile parfois l'objectif, ajouter `ground` : un carré du même sol, au soleil comme la place, que la voiture
    ne couvre jamais. Sous le voile, la place vide paraît lisse ; elle est alors comparée à ce sol, et un départ reste vu.
    À vérifier sur des images voilées avec la voiture : si l'image est sombre et bruitée, ne pas utiliser `ground`.
@@ -113,6 +114,10 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
   animal et aucune personne au même endroit. Il réduit les fausses alertes sans les supprimer, et peut retarder l'annonce de
   quelqu'un déjà penché. Sans effet sur une image de nuit en noir et blanc. À réserver à une caméra où un animal passe tout
   près : l'avis prend une demi-seconde sur un petit processeur.
+- `confirm: [jardin]`, dans une règle d'`alerts`, demande le second avis avant d'alerter pour une personne : des gouttes ou
+  des guirlandes, la nuit, trompent le petit modèle mais pas le précis. La question est reposée tant que la présence dure,
+  et l'alerte part si l'avis est impossible. Présence et photos ne changent pas. À réserver aux caméras extérieures : de
+  près, une personne penchée dont la tête est cachée peut ne pas être reconnue.
 - `steady_glare: true` ignore 10 secondes les reflets de lampes, au cadre parfaitement fixe. Une personne immobile est
   alors signalée plus tard : à éviter sur une caméra qui donne l'alerte.
 

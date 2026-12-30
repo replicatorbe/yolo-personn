@@ -203,6 +203,7 @@ class AlertConfig(Model):
         "00:00", alias="to", pattern=r"^([01]\d|2[0-3]):[0-5]\d$"
     )  # égal à from : toute la journée
     repeat_s: float = Field(300, ge=0)
+    confirm: list[str] = []  # caméras où le modèle précis doit aussi voir la personne
 
     @field_validator("start", "end", mode="before")
     @classmethod
@@ -213,7 +214,14 @@ class AlertConfig(Model):
     def rule(self) -> AlertRule:
         start, end = (int(t[:2]) * 60 + int(t[3:]) for t in (self.start, self.end))
         return AlertRule(
-            self.id, self.name, frozenset(self.categories), frozenset(self.cameras), start, end, self.repeat_s
+            self.id,
+            self.name,
+            frozenset(self.categories),
+            frozenset(self.cameras),
+            start,
+            end,
+            self.repeat_s,
+            frozenset(self.confirm),
         )
 
 
@@ -307,7 +315,7 @@ class Config(Model):
             raise ValueError("deux objets ont le même identifiant")
         if len({a.id for a in self.alerts}) != len(self.alerts):
             raise ValueError("deux alertes ont le même identifiant")
-        if any(set(a.cameras) - set(ids) for a in self.alerts):
+        if any({*a.cameras, *a.confirm} - set(ids) for a in self.alerts):
             raise ValueError("une alerte cite une caméra inconnue")
         if not any(c.enabled for c in self.cameras):
             raise ValueError("aucune caméra activée")

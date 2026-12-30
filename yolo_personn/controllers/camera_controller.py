@@ -19,7 +19,7 @@ from yolo_personn.models.house import GateWatch, Place, PlaceFinder, closest
 from yolo_personn.models.parking import ParkedPlates, SpotState
 from yolo_personn.models.plates import Passage, Vehicle
 from yolo_personn.models.repository import Repository, identify
-from yolo_personn.services.animal_check import AnimalCheck, PersonFilter
+from yolo_personn.services.animal_check import AnimalCheck, PersonConfirm, PersonFilter
 from yolo_personn.services.detector import Detector
 from yolo_personn.services.gate_vehicle import GateVehicleWatch
 from yolo_personn.services.house_reporter import HouseReporter
@@ -92,6 +92,7 @@ class CameraController:
         )
         self._animal_check = animal_check if config.check_animals else None
         self._people = PersonFilter(animal_check) if animal_check and config.check_people else None
+        self._confirm = PersonConfirm(animal_check) if animal_check else None
         self._places = PlaceFinder(config.property_zone, config.gate_zone)
         self._gate = GateWatch(config.gate_wait_s)
         self._house = house or HouseReporter(transport, view, [config.id])
@@ -160,7 +161,7 @@ class CameraController:
         events = self._presence.update(tracks, frame.ts)
         self._locate(image, tracks, frame.ts)
         self._publish(events)
-        self._alert(frame.ts)
+        self._alert(image, tracks, frame.ts)
         self._watch_spots(image, frame.ts)
         self._watch_traffic(image, tracks, frame.ts)
         if self._gate_vehicle is not None and self._gate_vehicle.update(
@@ -312,9 +313,20 @@ class CameraController:
             day = datetime.fromtimestamp(ts).replace(hour=0, minute=0, second=0, microsecond=0)
             self._house.traffic_today(day.date().isoformat(), self._repository.count_traffic(day.timestamp()))
 
-    def _alert(self, ts: float) -> None:
+    def _alert(self, image: np.ndarray, tracks: list[Track], ts: float) -> None:
         present = [e for e in self.present.values() if e.place is Place.PROPERTY]
-        for alert in self._alerts.check(present, ts):
+
+        def sure(event: PresenceEvent) -> bool:
+            if self._confirm is None or event.category is not Category.PERSON:
+                return True
+            people = [
+                t.box
+                for t in tracks
+                if t.category is Category.PERSON and self._place(image, t.box) is Place.PROPERTY
+            ]
+            return self._confirm.sure(image, people, ts)
+
+        for alert in self._alerts.check(present, ts, sure):
             log.info("%s : alerte %s", self._config.id, alert.rule.id)
             photo = self.snapshot() if self._alert_photo else None
             if photo is not None:  # avant l'alerte : une notification peut alors la montrer

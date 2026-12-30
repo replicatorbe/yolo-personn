@@ -71,6 +71,7 @@ def test_missing_variable_is_named(monkeypatch):
         "mqtt: {host: h}\ncameras: [{id: a, name: A, url: u, plates: true, plate_area: {box: [1, 0, 0, 1]}}]",
         "mqtt: {host: h}\nalerts: [{id: n, name: N, from: '25:00'}]\ncameras: [{id: a, name: A, url: u}]",
         "mqtt: {host: h}\nalerts: [{id: n, name: N, cameras: [b]}]\ncameras: [{id: a, name: A, url: u}]",
+        "mqtt: {host: h}\nalerts: [{id: n, name: N, confirm: [b]}]\ncameras: [{id: a, name: A, url: u}]",
         "mqtt: [",
     ],
 )

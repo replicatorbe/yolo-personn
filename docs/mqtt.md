@@ -240,6 +240,7 @@ Un seul sujet par question, toutes caméras réunies.
 
 - `event` est l'`id` de la présence publiée sur `yolo-personn/<camera>/event`.
 - Une alerte par présence, et au plus une par règle toutes les `repeat_s` secondes.
+- Pour les caméras de `confirm`, un modèle plus précis doit d'abord voir la personne lui aussi (environ une demi-seconde).
 - Seulement si quelqu'un est sur la propriété (`property_zone`) ; la présence, elle, est publiée dans tous les cas.
 - `photo` est le sujet de l'image, envoyée juste avant l'alerte, ou `null`. Elle montre des personnes : protéger le broker.
 

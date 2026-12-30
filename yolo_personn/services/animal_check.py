@@ -1,4 +1,4 @@
-"""Second avis sur une « personne » : un modèle plus précis y voit-il un animal ?
+"""Second avis sur une « personne » : un modèle plus précis y voit-il un animal, ou rien du tout ?
 
 De près ou de dos, un chien est parfois lu « personne ». Mais ce modèle prend aussi parfois une vraie personne
 penchée, ou vue de nuit, pour un animal : dans le doute, la personne est gardée.
@@ -6,6 +6,7 @@ penchée, ou vue de nuit, pour un animal : dans le doute, la personne est gardé
 
 from __future__ import annotations
 
+import logging
 from typing import Protocol
 
 import numpy as np
@@ -14,6 +15,8 @@ from yolo_personn.models.domain import Box, Category, Detection
 from yolo_personn.services.detector import Detector
 from yolo_personn.services.parking import is_infrared
 from yolo_personn.services.tracker import MOVING_TTL, Track
+
+log = logging.getLogger(__name__)
 
 ANIMAL = 0.25
 PERSON = 0.1
@@ -45,6 +48,28 @@ class ModelCheck:
         if not animals or any(d.category is Category.PERSON for d in found):
             return None
         return max(animals, key=lambda d: d.confidence).label
+
+
+class PersonConfirm:
+    """Avant une alerte : le modèle précis voit-il quelqu'un, même à peine, là où une personne est suivie ?
+
+    Des gouttes éclairées sur l'objectif trompent le petit modèle ; le précis n'y voit rien.
+    """
+
+    def __init__(self, check: AnimalCheck):
+        self._check = check
+        self._asked = float("-inf")
+
+    def sure(self, image: np.ndarray, people: list[Box], ts: float) -> bool:
+        if not people or ts - self._asked < ASK_AGAIN_S:
+            return False
+        self._asked = ts
+        try:
+            found = self._check.detect(image)
+        except Exception:  # sans avis possible, mieux vaut une alerte de trop
+            log.exception("second avis impossible, l'alerte est envoyée")
+            return True
+        return any(d.category is Category.PERSON and d.box.iou(b) >= SAME_IOU for d in found for b in people)
 
 
 class PersonFilter:
