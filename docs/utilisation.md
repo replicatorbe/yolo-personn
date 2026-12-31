@@ -101,7 +101,18 @@ la voiture, où chercher la plaque. `box` garde sa taille, car c'est elle qui re
    À vérifier sur des images voilées avec la voiture : si l'image est sombre et bruitée, ne pas utiliser `ground`.
    Un retour sous un voile épais demande que la plaque (`plate`) soit lue par une des caméras.
 
+Une arrivée est annoncée 5 secondes après que la voiture couvre la place, un départ après 15 secondes : le soleil qui voile
+l'objectif imite un départ pendant plusieurs secondes.
+
 Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
+
+## Voiture qui franchit le portail
+
+`entrance` annonce une voiture qui entre ou sort dès qu'elle franchit le portail, plusieurs secondes avant qu'elle soit garée.
+
+- `zone` : juste derrière le portail, là où ni une voiture de la rue ni un visiteur garé devant ne posent leurs roues.
+- La caméra doit suivre la voiture avant et après le portail, avec `fps: 6` au moins.
+- La voiture n'est pas nommée : son nom vient ensuite, avec la place et la plaque.
 
 ## Fausses personnes
 

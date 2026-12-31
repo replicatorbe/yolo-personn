@@ -138,3 +138,15 @@ def test_stopped_vehicle_is_read_less_often_until_it_moves():
         track.add(det(Category.VEHICLE, x=100 + 40 * i, y=100, w=300, h=200), 30 + i / 4, 120)
         collector.update(IMAGE, [track], 30 + i / 4)
     assert len(reader.shapes) == before + 12
+
+
+def test_uncertain_plate_of_a_home_car_is_given_once_stopped():
+    texts = ("1ABC234", "1ABC239") * 20
+    parked = ParkedPlates()
+    parked.expect("1ABC234")
+    collector = PlateCollector("cam", FakeReader(*texts), 60, FORMATS, parked)
+    assert feed(collector, car(), 8) == []  # peut-être encore en route
+    (passage,) = feed(collector, car(), 16, start=2)
+    assert passage.plate == "1ABC23?"
+    stranger = PlateCollector("cam", FakeReader(*texts), 60, FORMATS, ParkedPlates())
+    assert feed(stranger, car(), 40) == []

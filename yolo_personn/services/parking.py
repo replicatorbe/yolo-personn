@@ -17,7 +17,8 @@ from yolo_personn.models.parking import SpotState
 WIDTH = 1280  # largeur de référence : le grain dépend de la résolution
 GRAIN = 3.0  # taille du grain mesuré, en pixels : assez large pour ignorer les rainures d'un toit
 SAMPLE_S = 1.0
-CONFIRM_S = 15.0  # un piéton ou des phares ne durent pas
+ARRIVED_S = 5.0  # un piéton ou des phares ne couvrent pas la place aussi longtemps
+LEFT_S = 15.0  # le soleil qui voile l'objectif imite un départ pendant plusieurs secondes
 DOUBT = 0.1  # autour du seuil, ne pas trancher
 # Une voiture change le grain d'un coup (facteur 10 et plus) ; le soleil qui voile l'objectif, bien moins.
 SUDDEN_RATIO = 6.5
@@ -136,7 +137,8 @@ class SpotWatcher:
         if not sudden and occupied and read_at is not None:
             sudden, since = True, max(since, read_at)
         slow = SETTLED_S if occupied or infrared else CLEAR_S
-        if ts - since < (CONFIRM_S if sudden else slow):
+        quick = ARRIVED_S if occupied else LEFT_S
+        if ts - since < (quick if sudden else slow):
             return None
         since = None if self.state is None else since
         self.state = SpotState(

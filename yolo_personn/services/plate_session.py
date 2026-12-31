@@ -38,12 +38,14 @@ class _Session:
     tried_at: float = float("-inf")
     stop: tuple[Box, float] | None = None  # où et depuis quand il est arrêté
 
+    def stopped(self, ts: float) -> bool:
+        return self.stop is not None and ts - self.stop[1] > STOPPED_S
+
     def due(self, box: Box, ts: float) -> bool:
         """Faut-il lire cette image ?"""
         if self.stop is None or self.stop[0].iou(box) < STOPPED_IOU:
             self.stop = box, ts
-        stopped = ts - self.stop[1] > STOPPED_S
-        if stopped and ts - self.tried_at < READ_STOPPED_S:
+        if self.stopped(ts) and ts - self.tried_at < READ_STOPPED_S:
             return False
         self.tried_at = ts
         return True
@@ -117,40 +119,48 @@ class PlateCollector:
                 continue
             session = self._sessions.setdefault(track.id, _Session(track.id, ts))
             session.last_ts = ts
-            too_small = track.box.x2 - track.box.x1 < self._min_width
-            if session.done or too_small or not session.due(track.box, ts):
-                continue
-            x1, y1, x2, y2 = _area(image, track.box)
-            reading = self._reader.read(image[y1:y2, x1:x2])
-            if reading is None or reading.width < self._min_width:
-                continue
-            if reading.box is not None:
-                b = reading.box
-                plate = Box(b.x1 + x1, b.y1 + y1, b.x2 + x1, b.y2 + y1)
-                if plate.x1 <= EDGE or plate.x2 >= image.shape[1] - EDGE:
-                    continue
-                session.places.append((track.box, plate))
-            session.readings.append(reading)
-            session.read_at = ts
-            passages += self._conclude(session, final=False)
+            if not session.done:
+                self._read(session, image, track.box, ts)
+                passages += self._conclude(session, final=False, stopped=session.stopped(ts))
         for key, session in list(self._sessions.items()):
             if ts - session.last_ts > GONE_S:
                 del self._sessions[key]
                 passages += self._conclude(session, final=True)
         return passages
 
+    def _read(self, session: _Session, image: np.ndarray, box: Box, ts: float) -> None:
+        if box.x2 - box.x1 < self._min_width or not session.due(box, ts):
+            return
+        x1, y1, x2, y2 = _area(image, box)
+        reading = self._reader.read(image[y1:y2, x1:x2])
+        if reading is None or reading.width < self._min_width:
+            return
+        if reading.box is not None:
+            b = reading.box
+            plate = Box(b.x1 + x1, b.y1 + y1, b.x2 + x1, b.y2 + y1)
+            if plate.x1 <= EDGE or plate.x2 >= image.shape[1] - EDGE:
+                return
+            session.places.append((box, plate))
+        session.readings.append(reading)
+        session.read_at = ts
+
     def close(self) -> list[Passage]:
         sessions, self._sessions = list(self._sessions.values()), {}
         return [p for s in sessions for p in self._conclude(s, final=True)]
 
-    def _conclude(self, session: _Session, final: bool) -> list[Passage]:
+    def _conclude(self, session: _Session, final: bool, stopped: bool = False) -> list[Passage]:
         if session.done:
             return []
         if _foreign(session.places):
             session.readings, session.places = [], []
             return []
         result = vote(session.readings, self._formats)
-        if result is None or not (final or (result.complete and result.readings >= SURE_READINGS)):
+        if result is None:
+            return []
+        sure = result.complete and result.readings >= SURE_READINGS
+        # voiture de la maison à l'arrêt : inutile d'attendre deux minutes qu'elle compte comme garée
+        home = stopped and self._parked.usual(result.plate)
+        if not (final or sure or home):
             return []
         if _still(session.places) and result.plate in self._parked:
             # déjà garée : on continue à lire, elle peut partir

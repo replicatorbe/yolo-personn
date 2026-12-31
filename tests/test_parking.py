@@ -159,3 +159,10 @@ def test_arrival_at_night_is_seen_at_once_even_with_little_contrast():
     film = Film(infrared_threshold=threshold)
     film.show(empty, 60)
     assert film.show(parked, 30)[1:] == [(True, 60)]
+
+
+def test_arrival_is_told_after_five_seconds_departure_after_fifteen():
+    film = Film()
+    film.show(GRAVEL, 60)
+    assert len(film.show(CAR, 5)) == 1 and len(film.show(CAR, 2)) == 2
+    assert len(film.show(GRAVEL, 14)) == 2 and len(film.show(GRAVEL, 3)) == 3
