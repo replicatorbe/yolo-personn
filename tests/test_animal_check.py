@@ -172,3 +172,53 @@ def test_person_is_announced_when_the_second_opinion_fails():
     show = watch(Broken())
     assert any(show(100 + i / 4, 10 + i) for i in range(4))
     assert ModelCheck(Broken()).label(np.zeros((9, 9, 3), np.uint8)) is None
+
+
+def stay(show, opinions, seconds, start, x=300):
+    """Quelque chose reste au même endroit ; rend, seconde par seconde, si une personne est annoncée."""
+    return [show(start + i, x + i % 2) for i in range(seconds)]
+
+
+def test_steady_thing_never_confirmed_becomes_an_object_and_stays_one():
+    opinions = Opinions()
+    show = watch(opinions)
+    told = stay(show, opinions, 40, 100)
+    assert any(told) and not any(told[25:])
+    asked = opinions.asked
+    assert not any(stay(show, opinions, 300, 140))
+    assert opinions.asked - asked <= 11  # rarement redemandé : le modèle est lent
+    assert not any(stay(show, opinions, 60, 5000))  # revu bien plus tard, toujours au même endroit
+
+
+@pytest.mark.parametrize("confidence", [0.15, 0.9])
+def test_steady_person_seen_even_faintly_is_never_dropped(confidence):
+    opinions = Opinions()
+    opinions.found = [det(conf=confidence)]
+    assert all(stay(watch(opinions), opinions, 120, 100)[3:])
+
+
+def test_moving_person_the_precise_model_never_sees_is_kept():
+    opinions = Opinions()
+    show = watch(opinions)
+    assert all([show(100 + i, 100 + 12 * min(i % 20, 20 - i % 20)) for i in range(120)][3:])
+
+
+def test_someone_taking_the_place_of_the_object_is_announced():
+    opinions = Opinions()
+    show = watch(opinions)
+    stay(show, opinions, 60, 100)
+    opinions.found = [det(conf=0.8)]
+    assert any(stay(show, opinions, 40, 160))
+    beside = watch(second := Opinions())
+    stay(beside, second, 60, 100)
+    assert any(beside(160 + i / 4, 200) for i in range(8))  # quelqu'un d'autre, à côté
+
+
+def test_nothing_becomes_an_object_without_an_opinion_or_in_infrared():
+    class Broken(Opinions):
+        def detect(self, image):
+            raise RuntimeError("modèle")
+
+    assert all(stay(watch(broken := Broken()), broken, 90, 100)[3:])
+    grey = np.full((360, 640, 3), 90, np.uint8)
+    assert all(stay(watch(quiet := Opinions(), grey), quiet, 90, 100)[3:])

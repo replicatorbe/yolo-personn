@@ -127,6 +127,10 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 - `decor` liste les objets fixes, comme une statue, pris pour des personnes. Une détection entièrement dans ce cadre est
   ignorée ; une personne devant l'objet dépasse du cadre et reste vue. À refaire si la caméra tourne.
 
+- Avec `check_people`, un objet pris pour une personne, comme un seau, est écarté tout seul où qu'il soit posé : son cadre ne
+  bouge pas et le modèle précis n'y voit jamais personne. Il est annoncé une vingtaine de secondes, une seule fois, puis sa
+  place est retenue. Quelqu'un d'immobile mais reconnu par ce modèle, même à peine, reste annoncé.
+
 ## Serveur sans carte graphique
 
 Sur un processeur Intel, sous Linux :

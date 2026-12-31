@@ -7,6 +7,8 @@ penchée, ou vue de nuit, pour un animal : dans le doute, la personne est gardé
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from functools import cached_property
 from typing import Protocol
 
 import numpy as np
@@ -26,6 +28,14 @@ CLEAR_ANIMAL = 0.5
 CLEAR_PERSON = 0.6
 DOUBT_S = 10.0  # après un animal, seule une personne nette est crue au même endroit
 ASK_AGAIN_S = 0.5
+# Un seau pris pour une personne : son cadre ne varie pas et le modèle précis n'y voit jamais personne.
+# L'un sans l'autre arrive aussi aux vraies personnes, assises ou penchées.
+STEADY_IOU = 0.85
+STEADY_S = 10.0
+STEADY_ASK_S = 2.0
+MISSES = 5
+OBJECT_ASK_S = 30.0
+OBJECT_TTL = 86400.0
 
 
 class AnimalCheck(Protocol):
@@ -76,11 +86,50 @@ class PersonConfirm:
         return any(d.category is Category.PERSON and d.box.iou(b) >= SAME_IOU for d in found for b in people)
 
 
-class PersonFilter:
-    """Écarte, pour une caméra, les « personnes » suivies qui sont nettement un animal.
+class _Opinion:
+    """Avis sur une image, demandé une fois au plus."""
 
-    Ce modèle est lent : il n'est consulté qu'au moment d'annoncer quelqu'un, puis tant qu'il y voit
-    un animal.
+    def __init__(self, check: AnimalCheck, image: np.ndarray):
+        self._check, self._image = check, image
+
+    @cached_property
+    def found(self) -> list[Detection] | None:
+        try:
+            return self._check.detect(self._image)
+        except Exception:  # sans avis possible, la personne est annoncée
+            log.exception("second avis impossible, la personne est annoncée")
+            return None
+
+    def maybe_someone(self, box: Box) -> bool:
+        """Vrai aussi sans avis."""
+        return self.found is None or any(
+            d.category is Category.PERSON and d.confidence >= PERSON and d.box.iou(box) >= SAME_IOU
+            for d in self.found
+        )
+
+
+@dataclass(slots=True)
+class _Steady:
+    """Personne admise dont le cadre ne bouge pas."""
+
+    box: Box
+    since: float
+    asked: float = float("-inf")
+    misses: int = 0
+
+
+@dataclass(slots=True)
+class _Object:
+    box: Box
+    seen: float
+    asked: float
+
+
+class PersonFilter:
+    """Écarte, pour une caméra, les « personnes » suivies qui sont nettement un animal, ou un objet.
+
+    Ce modèle est lent : il n'est consulté qu'au moment d'annoncer quelqu'un, tant qu'il y voit un animal,
+    puis de temps en temps si la personne reste figée.
     """
 
     def __init__(self, check: AnimalCheck):
@@ -88,38 +137,74 @@ class PersonFilter:
         self._people: dict[int, float] = {}  # personnes admises -> dernière vue
         self._refused: dict[int, float] = {}  # -> dernier avis
         self._doubts: list[tuple[Box, float]] = []
+        self._steady: dict[int, _Steady] = {}
+        self._objects: list[_Object] = []
 
     def keep(self, image: np.ndarray, tracks: list[Track], ts: float) -> list[Track]:
         self._forget(ts)
-        found: list[Detection] | None = None
-        refused = set()
-        for track in tracks:
-            if track.category is not Category.PERSON:
-                continue
-            if track.id not in self._people and not is_infrared(image):
-                if ts - self._refused.get(track.id, float("-inf")) >= ASK_AGAIN_S:
-                    if found is None:
-                        found = self._look(image)
-                    if not self._is_person(track.box, found, ts):
-                        self._refused[track.id] = ts
-                if track.id in self._refused and self._refused[track.id] + ASK_AGAIN_S > ts:
-                    refused.add(track.id)
-                    continue
-            self._people[track.id] = ts
-            self._refused.pop(track.id, None)
+        people = [t for t in tracks if t.category is Category.PERSON]
+        if not people:
+            return tracks
+        if is_infrared(image):  # ce modèle y est trop peu sûr
+            self._steady = {}
+            self._people |= {t.id: ts for t in people}
+            return tracks
+        opinion = _Opinion(self._check, image)
+        refused = {t.id for t in people if not self._admits(t, opinion, ts)}
         return [t for t in tracks if t.id not in refused]
 
-    def _look(self, image: np.ndarray) -> list[Detection]:
-        try:
-            return self._check.detect(image)
-        except Exception:  # sans avis possible, la personne est annoncée
-            log.exception("second avis impossible, la personne est annoncée")
-            return []
+    def _admits(self, track: Track, opinion: _Opinion, ts: float) -> bool:
+        if self._is_object(track.box, opinion, ts):
+            self._people.pop(track.id, None)
+            return False
+        if track.id not in self._people:
+            if ts - self._refused.get(track.id, float("-inf")) < ASK_AGAIN_S:
+                return False
+            if not self._is_person(track.box, opinion.found or [], ts):
+                self._refused[track.id] = ts
+                return False
+        elif self._never_seen(track, opinion, ts):
+            log.info("personne immobile jamais confirmée : c'est un objet")
+            self._objects.append(_Object(track.box, ts, ts))
+            del self._people[track.id], self._steady[track.id]
+            return False
+        self._people[track.id] = ts
+        self._refused.pop(track.id, None)
+        return True
+
+    def _never_seen(self, track: Track, opinion: _Opinion, ts: float) -> bool:
+        steady = self._steady.get(track.id)
+        if steady is None or steady.box.iou(track.box) < STEADY_IOU:
+            self._steady[track.id] = _Steady(track.box, ts)
+            return False
+        if ts - steady.since < STEADY_S or ts - steady.asked < STEADY_ASK_S:
+            return False
+        steady.asked = ts
+        if opinion.maybe_someone(track.box):
+            self._steady[track.id] = _Steady(track.box, ts)
+            return False
+        steady.misses += 1
+        return steady.misses >= MISSES
+
+    def _is_object(self, box: Box, opinion: _Opinion, ts: float) -> bool:
+        """Objet déjà reconnu, à la même place. Reposer parfois la question : quelqu'un a pu s'y mettre."""
+        known = next((o for o in self._objects if o.box.iou(box) >= STEADY_IOU), None)
+        if known is None:
+            return False
+        known.seen = ts
+        if ts - known.asked >= OBJECT_ASK_S:
+            known.asked = ts
+            if opinion.maybe_someone(box):
+                self._objects.remove(known)
+                return False
+        return True
 
     def _forget(self, ts: float) -> None:
         self._people = {i: at for i, at in self._people.items() if ts - at <= MOVING_TTL}
         self._refused = {i: at for i, at in self._refused.items() if ts - at <= DOUBT_S}
         self._doubts = [(box, at) for box, at in self._doubts if ts - at <= DOUBT_S]
+        self._steady = {i: s for i, s in self._steady.items() if i in self._people}
+        self._objects = [o for o in self._objects if ts - o.seen <= OBJECT_TTL]
 
     def _is_person(self, box: Box, found: list[Detection], ts: float) -> bool:
         def best(category: Category) -> float:
