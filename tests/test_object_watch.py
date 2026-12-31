@@ -95,3 +95,29 @@ def test_short_restart_keeps_the_date_and_a_change_during_it_is_noticed(config):
     _, told, _ = play(config, [False] * 14, repository, start=1500)
     assert told == [(False, 1500)] and len(repository.spot_changes()) == 2
     assert play(config, [False] * 14, repository, start=90000)[1] == [(False, None)]
+
+
+def shade(image):
+    """Nuit : l'objet se devine à peine, le mur reste éclairé."""
+    dark = (image * 0.12 + 20).astype(np.uint8)
+    dark[:110, :300] = image[:110, :300]
+    noise = np.random.default_rng(int(image.sum()) % 1000).normal(0, 1.5, dark.shape[:2] + (1,))
+    return (dark + noise).clip(0, 255).astype(np.uint8)
+
+
+def test_object_hardly_visible_is_compared_with_itself(config, monkeypatch):
+    matcher = ObjectMatcher(config)
+    assert matcher.verdict(scene())[0] is True
+    monkeypatch.setattr("yolo_personn.services.object_watch.PRESENT", 2)  # ne ressemble plus aux références
+    monkeypatch.setattr("yolo_personn.services.object_watch.ABSENT", 1)
+    assert [matcher.verdict(shade(scene(load=n)))[0] for n in (0, 1, 2)] == [True] * 3
+    assert [matcher.verdict(shade(scene(trailer=False, load=n)))[0] for n in (3, 4)] == [False] * 2
+    assert matcher.verdict(shade(scene()))[0] is True  # de retour
+
+
+def test_after_a_restart_only_a_very_clear_absence_counts(config, monkeypatch):
+    image = scene(trailer=False, load=2)
+    score = ObjectMatcher(config).verdict(image)[1]
+    for limit, found in ((score + 0.01, False), (score - 0.01, None)):
+        monkeypatch.setattr("yolo_personn.services.object_watch.ABSENT_UNSEEN", limit)
+        assert ObjectMatcher(config).verdict(image)[0] is found

@@ -21,6 +21,11 @@ ANGLES = (-8, -4, 0, 4, 8)  # l'objet revient rarement droit
 BEST_PARTS = 3  # les autres peuvent être cachées
 PRESENT, ABSENT = 0.60, 0.50  # entre les deux, ne pas trancher
 LANDMARK = 0.55
+# Dans l'ombre, la nuit, l'objet ressemble mal à ses références, mais toujours à lui-même un peu plus tôt :
+# 0,69 au moins à une demi-heure d'écart, contre 0,18 au plus une fois parti.
+UNCHANGED = 0.45
+UNCHANGED_REACH = 0.01
+ABSENT_UNSEEN = 0.35  # sans image précédente, après un redémarrage : seulement une absence très nette
 LANDMARK_REACH = 0.02
 EVERY_S = 10.0
 ARRIVED_S, LEFT_S = 30.0, 120.0
@@ -68,6 +73,7 @@ class ObjectMatcher:
             images.append(contours(image))
         self._parts = [(box, [_turned(i, box, a) for i in images for a in ANGLES]) for box in config.parts]
         self._landmark = [_cut(i, config.landmark) for i in images]
+        self._last: np.ndarray | None = None  # dernière image où l'objet était là
 
     def verdict(self, image: np.ndarray) -> tuple[bool | None, float]:
         """Présent, absent, ou None si l'image ne permet pas de le dire ; avec la ressemblance."""
@@ -75,9 +81,18 @@ class ObjectMatcher:
         scores = sorted(_likeness(_cut(relief, box, self._reach), t) for box, t in self._parts)
         score = float(np.mean(scores[-BEST_PARTS:]))
         if score >= PRESENT:
+            self._last = relief
             return True, score
+        if self._last is not None and self._unchanged(relief, self._last):
+            self._last = relief  # suit la lumière
+            return True, score
+        limit = ABSENT_UNSEEN if self._last is None else ABSENT
         seen = _likeness(_cut(relief, self._landmark_box, LANDMARK_REACH), self._landmark) >= LANDMARK
-        return (False if seen and score <= ABSENT else None), score
+        return (False if seen and score <= limit else None), score
+
+    def _unchanged(self, relief: np.ndarray, last: np.ndarray) -> bool:
+        scores = sorted(_likeness(_cut(relief, b, UNCHANGED_REACH), [_cut(last, b)]) for b, _ in self._parts)
+        return float(np.mean(scores[-BEST_PARTS:])) >= UNCHANGED
 
 
 class ObjectWatcher:
