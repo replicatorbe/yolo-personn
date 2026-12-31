@@ -83,6 +83,9 @@ Avec `plate`, la place nomme la voiture d'après la plaque lue à l'arrivée : l
 « Véhicule non identifié » si rien n'a pu être lu. Le nom est corrigé, historique compris, dès que la plaque est lue : au
 départ, ou sur place avec `plate_area` si la caméra n'a qu'une seule place.
 
+Si une plaque bien visible dans `plate_area` est rarement lue, ajouter `read_box` : un cadre plus serré autour de l'avant de
+la voiture, où chercher la plaque. `box` garde sa taille, car c'est elle qui repère l'arrivée.
+
 1. Prendre une caméra fixe. Poser `box` sur le capot ou le toit de la voiture garée, sans vitre ni bord de carrosserie.
 2. Lancer l'application : le journal indique `place … occupée (grain 0.012)`, puis la valeur place vide.
 3. Mettre `threshold` entre les deux. Si la caméra passe en noir et blanc la nuit, faire de même pour
@@ -191,6 +194,10 @@ couleur. `approaching` dit si un véhicule vu de face, qui s'approche, monte (`u
 
 Un départ est confirmé en deux à trois minutes, un retour en moins d'une. Le journal note la ressemblance : présent à partir
 de 0.60, absent jusqu'à 0.50.
+
+Dans l'ombre, la nuit, l'objet ressemble parfois mal à ses références. Il est alors comparé à la dernière image où il était
+là : tant que l'endroit n'a pas changé, il reste présent. Juste après un redémarrage, sans cette image, une absence n'est
+annoncée que si la ressemblance tombe sous 0.35.
 
 ## Chez soi, au portail, dans la rue
 
