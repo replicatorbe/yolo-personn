@@ -26,6 +26,7 @@ def house_discovery(
     traffic: bool = False,
     gate_vehicle: str = "",
     gate_photo: bool = False,
+    entrance: bool = False,
 ) -> list[Message]:
     """`cars`, `objects` : caméra, identifiant et nom de chaque voiture ou objet suivi ;
     `gate_vehicle` : caméra qui surveille les véhicules au portail.
@@ -122,6 +123,15 @@ def house_discovery(
             "Photo du véhicule au portail",
             view.gate_photo_topic,
             content_type="image/jpeg",
+        ),
+        entity(
+            "event",
+            "entrance",
+            entrance,
+            "Voiture au passage du portail",
+            f"{house}/entrance",
+            event_types=["enter", "leave"],
+            icon="mdi:gate-arrow-right",
         ),
         entity(
             "event",

@@ -144,6 +144,11 @@ class MqttView:
             at=_iso(m.at),
         )
 
+    def entrance(self, camera_id: str, entering: bool, ts: float) -> Message:
+        """Avant même de savoir quelle voiture ; jamais conservé."""
+        kind = "enter" if entering else "leave"
+        return self._house("entrance", False, event_type=kind, camera=camera_id, at=_iso(ts))
+
     def gate_vehicle(self, v: GateVehicle | None) -> list[Message]:
         """État conservé sans la plaque ; si elle est lue, une copie non conservée la donne."""
         if v is None:

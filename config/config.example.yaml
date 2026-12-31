@@ -86,6 +86,8 @@ cameras:
     # gate_vehicle:         # visiteur ou livreur garé devant le portail : le sol, sans la route ni l'intérieur
     #   zone: [[[0.2, 0.3], [0.5, 0.3], [0.5, 0.5], [0.2, 0.5]]]
     #   wait_s: 8
+    # entrance:             # voiture qui franchit le portail : la zone juste derrière
+    #   zone: [[[0.0, 0.6], [0.12, 0.6], [0.12, 1.0], [0.0, 1.0]]]
     # traffic: {approaching: up}   # véhicules de la rue : vu de face, il monte (up) ou descend (down)
     # decor:                # statues prises pour des personnes : gauche, haut, droite, bas, un peu plus grand que l'objet
     #   - [0.70, 0.60, 0.76, 0.75]

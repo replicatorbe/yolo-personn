@@ -21,6 +21,7 @@ from yolo_personn.models.plates import Passage, Vehicle
 from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.animal_check import AnimalCheck, PersonConfirm, PersonFilter
 from yolo_personn.services.detector import Detector
+from yolo_personn.services.entrance import EntranceWatch
 from yolo_personn.services.gate_vehicle import GateVehicleWatch
 from yolo_personn.services.house_reporter import HouseReporter
 from yolo_personn.services.motion import SIZE, MotionDetector
@@ -91,6 +92,7 @@ class CameraController:
         self._gate_vehicle = (
             GateVehicleWatch(config.id, stop.zone, stop.wait_s, look or VehicleLook()) if stop else None
         )
+        self._entrance = EntranceWatch(config.entrance.zone) if config.entrance else None
         self._animal_check = animal_check if config.check_animals else None
         self._people = PersonFilter(animal_check) if animal_check and config.check_people else None
         self._confirm = PersonConfirm(animal_check) if animal_check else None
@@ -165,6 +167,7 @@ class CameraController:
         self._alert(image, tracks, frame.ts)
         self._watch_spots(image, frame.ts)
         self._watch_traffic(image, tracks, frame.ts)
+        self._watch_entrance(image, tracks, frame.ts)
         if self._gate_vehicle is not None and self._gate_vehicle.update(
             image, detections, frame.ts, lambda box: self._place(image, box) is not Place.STREET
         ):
@@ -313,6 +316,14 @@ class CameraController:
             self._house.street_pass(found)
             day = datetime.fromtimestamp(ts).replace(hour=0, minute=0, second=0, microsecond=0)
             self._house.traffic_today(day.date().isoformat(), self._repository.count_traffic(day.timestamp()))
+
+    def _watch_entrance(self, image: np.ndarray, tracks: list[Track], ts: float) -> None:
+        if self._entrance is None:
+            return
+        entering = self._entrance.update(image, tracks, ts)
+        if entering is not None:
+            log.info("%s : une voiture %s", self._config.id, "entre" if entering else "sort")
+            self._house.entrance(self._config.id, entering, ts)
 
     def _alert(self, image: np.ndarray, tracks: list[Track], ts: float) -> None:
         present = [e for e in self.present.values() if e.place is Place.PROPERTY]

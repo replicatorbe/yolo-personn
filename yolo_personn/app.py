@@ -146,6 +146,7 @@ class App:
             objects=[(c.id, o.id, o.name) for c in cameras for o in c.objects],
             traffic=self._follows_traffic,
             gate_vehicle=gate_vehicle,
+            entrance=any(c.entrance for c in cameras),
             gate_photo=config.mqtt.alert_photo,
             photo=config.mqtt.alert_photo and bool(config.alerts),
         )

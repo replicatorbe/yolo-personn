@@ -48,6 +48,9 @@ class HouseReporter:
     def movement(self, movement: Movement) -> None:
         self._transport.send(self._view.movement(movement))
 
+    def entrance(self, camera_id: str, entering: bool, ts: float) -> None:
+        self._transport.send(self._view.entrance(camera_id, entering, ts))
+
     def gate_vehicle(self, vehicle: GateVehicle | None, photo: bytes | None) -> None:
         if photo is not None:  # avant l'état : une notification peut alors la montrer
             self._transport.send(self._view.gate_photo(photo))

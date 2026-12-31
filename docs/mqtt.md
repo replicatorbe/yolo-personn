@@ -20,6 +20,7 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 | `yolo-personn/house/traffic` | JSON d'un véhicule qui passe dans la rue | non |
 | `yolo-personn/house/traffic_today` | JSON : montées et descentes du jour | oui |
 | `yolo-personn/house/surveillance` | JSON : toutes les caméras répondent-elles | oui |
+| `yolo-personn/house/entrance` | JSON : une voiture entre ou sort par le portail | non |
 | `yolo-personn/house/movement` | JSON d'une arrivée ou d'un départ de véhicule | non |
 | `yolo-personn/house/gate` | JSON : quelqu'un attend au portail | non |
 | `yolo-personn/house/gate_vehicle` | JSON : véhicule garé devant le portail ou non | oui, sans la plaque |
@@ -100,6 +101,14 @@ Un seul sujet par question, toutes caméras réunies.
 ```
 
 - `event_type` vaut `arrival` ou `departure`. `vehicle` vaut `null` si le véhicule n'est pas identifié à cet instant.
+
+`house/entrance`, dès qu'une voiture franchit le portail, avant de savoir laquelle et sans attendre qu'elle soit garée :
+
+```json
+{"schema": 1, "event_type": "enter", "camera": "portail", "at": "2026-01-15T18:01:58+01:00"}
+```
+
+- `event_type` vaut `enter` ou `leave`. L'identité vient ensuite, avec `house/movement` et `house/car/<place>`.
 
 `house/traffic`, une fois par véhicule qui passe dans la rue, juste après son passage :
 
@@ -262,6 +271,7 @@ Un appareil « Maison » réunit l'essentiel :
 | Quelqu'un attend au portail | événement `waiting` |
 | Véhicule au portail | présence, avec type, couleur et heure d'arrivée |
 | Photo du véhicule au portail | image, avec `mqtt.alert_photo: true` |
+| Voiture au passage du portail | événement `enter` ou `leave`, sans attendre qu'elle soit garée |
 | Arrivée ou départ | événement `arrival` ou `departure` |
 | Véhicule dans la rue | événement `up` ou `down`, avec type et couleur |
 | Montées, Descentes aujourd'hui | compteurs |
