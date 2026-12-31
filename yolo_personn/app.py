@@ -22,6 +22,7 @@ from yolo_personn.services.mqtt import ConsoleTransport, MqttTransport, Transpor
 from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_area import PlateAreaCollector
 from yolo_personn.services.plate_session import PlateCollector
+from yolo_personn.services.plate_worker import PlateWorker
 from yolo_personn.services.vehicle_look import make_look
 from yolo_personn.services.video import LiveSource
 from yolo_personn.services.web_server import WebServer
@@ -38,7 +39,7 @@ def make_view(config: Config) -> MqttView:
 
 def make_collectors(
     config: Config, cameras: list[CameraConfig], parked: ParkedPlates | None = None
-) -> dict[str, PlateCollector | PlateAreaCollector]:
+) -> dict[str, PlateWorker | PlateAreaCollector]:
     """Un collecteur par caméra « plates » ; le lecteur, lourd, n'est chargé que s'il sert."""
     cameras = [c for c in cameras if c.plates]
     if not cameras:
@@ -53,7 +54,7 @@ def make_collectors(
     return {
         c.id: PlateAreaCollector(c.id, reader, p.min_width, p.formats, c.plate_area, parked)
         if c.plate_area
-        else PlateCollector(c.id, reader, p.min_width, p.formats, parked)
+        else PlateWorker(PlateCollector(c.id, reader, p.min_width, p.formats, parked))
         for c in cameras
     }
 

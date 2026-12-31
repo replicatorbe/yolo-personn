@@ -172,6 +172,8 @@ couleur. `approaching` dit si un véhicule vu de face, qui s'approche, monte (`u
 - `gate_zone` ou `property_zone` est nécessaire pour distinguer la rue de chez soi.
 - Le type demande `uv sync --extra plates` et un modèle public de 89 Mo, téléchargé au premier lancement. Les photos ne
   quittent pas l'ordinateur. Marque et modèle ne sont pas reconnus.
+- Une voiture passe en 1 à 2 secondes : il faut `fps: 6` au moins. À 3 images par seconde, plus d'un passage sur deux reste
+  sans sens. La lecture des plaques se fait à côté et ne ralentit pas ce suivi.
 - La couleur est lue sur les portes ; noir et gris foncé se confondent parfois. La nuit, ni type ni couleur.
 
 ## Véhicule garé devant le portail

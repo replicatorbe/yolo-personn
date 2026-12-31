@@ -30,6 +30,7 @@ from yolo_personn.services.photo_session import PhotoCollector
 from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_area import PlateAreaCollector
 from yolo_personn.services.plate_session import PlateCollector
+from yolo_personn.services.plate_worker import PlateWorker
 from yolo_personn.services.presence import PresenceEngine
 from yolo_personn.services.spot_keeper import SpotKeeper
 from yolo_personn.services.tracker import Track, Tracker
@@ -52,7 +53,7 @@ class CameraController:
         transport: Transport,
         view: MqttView,
         repository: Repository,
-        plates: PlateCollector | PlateAreaCollector | None = None,
+        plates: PlateCollector | PlateWorker | PlateAreaCollector | None = None,
         store: PhotoStore | None = None,
         record: bool = True,
         alerts: AlertBook | None = None,
