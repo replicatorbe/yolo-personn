@@ -20,13 +20,19 @@ class AlprReader:
 
     def __init__(self, detector_model: str, ocr_model: str):
         from fast_alpr import ALPR
+        from onnxruntime import SessionOptions
 
         cpu = ["CPUExecutionProvider"]  # le moteur CoreML échoue quand aucune plaque n'est trouvée
+        # un seul fil : mesuré plus rapide que plusieurs, et trois fois moins de calcul
+        options = SessionOptions()
+        options.intra_op_num_threads = 1
         self._alpr = ALPR(
             detector_model=detector_model,
             ocr_model=ocr_model,
             detector_providers=cpu,
             ocr_providers=cpu,
+            detector_sess_options=options,
+            ocr_sess_options=options,
             ocr_device="cpu",
         )
         self._lock = threading.Lock()

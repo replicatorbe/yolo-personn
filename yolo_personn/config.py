@@ -229,12 +229,15 @@ class PlateAreaConfig(Model):
     """Zone fixe où lire une plaque, redressée avant lecture."""
 
     box: tuple[Fraction, Fraction, Fraction, Fraction]  # gauche, haut, droite, bas
+    # cadre plus serré où chercher la plaque : le reste de la voiture gêne le lecteur ; sinon, box
+    read_box: tuple[Fraction, Fraction, Fraction, Fraction] | None = None
     rotate: Literal[0, 90, 180, 270] = 0  # sens horaire, pour remettre la plaque à l'horizontale
     squeeze: float = Field(1.0, ge=0.3, le=1)  # resserre une plaque étirée par une vue plongeante
 
     @model_validator(mode="after")
     def _ordered(self) -> PlateAreaConfig:
-        _check_box(self.box)
+        for box in (self.box, self.read_box or self.box):
+            _check_box(box)
         return self
 
 

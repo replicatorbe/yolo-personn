@@ -112,3 +112,12 @@ def test_arrival_is_a_passage_even_if_the_spot_is_confirmed_before_the_reading()
     parked.set("1ABC234", True)
     reader.readable = True
     assert film.show(PARKED, 30) == 1
+
+
+def test_plate_can_be_searched_in_a_tighter_frame_than_the_watched_area():
+    reader = CarReader()
+    film = Film(make(reader, read_box=(0.05, 0.1, 0.2, 0.9)))
+    film.show(EMPTY, 10)
+    assert film.show(PARKED, 60) == 1
+    assert set(reader.shapes) == {(160, 60, 3)}
+    assert film.collector.photo(film.passages[0]).shape == (200, 100, 3)  # la photo montre toute la zone

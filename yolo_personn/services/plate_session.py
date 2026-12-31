@@ -20,6 +20,10 @@ EDGE = 2  # pixels : une plaque coupée par le bord perd des caractères et pass
 # La plaque d'une voiture garée peut apparaître dans le cadre d'une voiture qui passe devant.
 VEHICLE_MOVED = 0.4  # déplacement du cadre du véhicule, en largeurs de plaque
 PLATE_STILL = 0.1
+# Un véhicule arrêté montre toujours la même chose : le relire à chaque image ralentirait toutes les caméras.
+STOPPED_IOU = 0.9
+STOPPED_S = 3.0
+READ_STOPPED_S = 1.0
 
 
 @dataclass(slots=True)
@@ -29,6 +33,20 @@ class _Session:
     readings: list[PlateReading] = field(default_factory=list)
     places: list[tuple[Box, Box]] = field(default_factory=list)  # (véhicule, plaque) dans l'image
     done: bool = False
+    # dernière lecture utile : une fois garé, le véhicule reste suivi bien après
+    read_at: float = float("-inf")
+    tried_at: float = float("-inf")
+    stop: tuple[Box, float] | None = None  # où et depuis quand il est arrêté
+
+    def due(self, box: Box, ts: float) -> bool:
+        """Faut-il lire cette image ?"""
+        if self.stop is None or self.stop[0].iou(box) < STOPPED_IOU:
+            self.stop = box, ts
+        stopped = ts - self.stop[1] > STOPPED_S
+        if stopped and ts - self.tried_at < READ_STOPPED_S:
+            return False
+        self.tried_at = ts
+        return True
 
 
 def _area(image: np.ndarray, box: Box) -> tuple[int, int, int, int]:
@@ -99,7 +117,8 @@ class PlateCollector:
                 continue
             session = self._sessions.setdefault(track.id, _Session(track.id, ts))
             session.last_ts = ts
-            if session.done or track.box.x2 - track.box.x1 < self._min_width:
+            too_small = track.box.x2 - track.box.x1 < self._min_width
+            if session.done or too_small or not session.due(track.box, ts):
                 continue
             x1, y1, x2, y2 = _area(image, track.box)
             reading = self._reader.read(image[y1:y2, x1:x2])
@@ -112,6 +131,7 @@ class PlateCollector:
                     continue
                 session.places.append((track.box, plate))
             session.readings.append(reading)
+            session.read_at = ts
             passages += self._conclude(session, final=False)
         for key, session in list(self._sessions.items()):
             if ts - session.last_ts > GONE_S:
@@ -138,7 +158,7 @@ class PlateCollector:
             self.parked_tracks.add(session.track_id)
             return []
         session.done = True
-        ts = session.last_ts
+        ts = session.read_at
         self._recent = [p for p in self._recent if ts - p.seen_at < REPEAT_S]
         if any(compatible(p.plate, result.plate) for p in self._recent):
             return []

@@ -248,3 +248,10 @@ def test_a_return_through_the_veil_is_proved_by_the_plate():
 def test_the_plate_read_on_leaving_is_not_a_return():
     story = Story().read(USUAL).show(CAR, 60).show(GRAVEL, 20).read(USUAL)
     assert not veil_comes(story).keeper.states[0].occupied
+
+
+def test_plate_given_once_the_car_is_judged_still_counts_if_read_on_arrival():
+    story = Story().show(GRAVEL, 60).show(CAR, 125)
+    story.keeper.passage(Passage("cam", story.ts - 124, USUAL, 0.95, 3))
+    assert story.show(CAR, 2).label == "Voiture"
+    assert story.history == [("Voiture", True)]

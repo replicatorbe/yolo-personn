@@ -16,7 +16,7 @@ from yolo_personn.services.parking import SpotWatcher
 log = logging.getLogger(__name__)
 BEFORE_S = 300.0  # entre la plaque lue à l'entrée et la voiture garée
 AFTER_S = 30.0
-LATE_S = 90.0  # une plaque n'est parfois rendue qu'une fois le véhicule sorti de l'image
+LATE_S = 180.0  # une plaque n'est parfois rendue qu'une fois le véhicule jugé immobile, après 2 minutes
 LEAVING_S = 60.0  # une voiture qui part est relue par les caméras suivantes : ce n'est pas une arrivée
 SAVE_EVERY_S = 60.0
 RESUME_S = 900.0  # arrêt plus long : la voiture a pu être remplacée

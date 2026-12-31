@@ -119,3 +119,22 @@ def test_plate_uncovered_little_by_little_is_still():
     assert _still([(car, Box(x, 100, 180, 120)) for x in (130, 115, 100)])
     assert not _still([(car, Box(100 + d, 100, 180 + d, 120)) for d in (0, 15, 30)])
     assert not _still([(car, Box(100 - d, 100 - d, 180 + d, 120 + d)) for d in (0, 15, 30)])  # s'approche
+
+
+def test_plate_given_late_keeps_the_time_it_was_read():
+    collector, track = PlateCollector("cam", FakeReader(*["1ABC234"] * 3, ""), 60, FORMATS), car()
+    assert feed(collector, track, 480) == []  # garé, encore suivi deux minutes
+    (passage,) = collector.update(IMAGE, [], 130)
+    assert passage.readings == 3 and passage.seen_at == 0.5
+
+
+def test_stopped_vehicle_is_read_less_often_until_it_moves():
+    reader = FakeReader("")
+    collector = PlateCollector("cam", reader, 60, FORMATS)
+    feed(collector, car(), 80)  # 20 s
+    assert 25 <= len(reader.shapes) <= 31
+    before, track = len(reader.shapes), Track(Category.VEHICLE, 0)
+    for i in range(12):
+        track.add(det(Category.VEHICLE, x=100 + 40 * i, y=100, w=300, h=200), 30 + i / 4, 120)
+        collector.update(IMAGE, [track], 30 + i / 4)
+    assert len(reader.shapes) == before + 12

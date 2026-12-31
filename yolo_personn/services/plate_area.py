@@ -82,23 +82,28 @@ class PlateAreaCollector:
         """Image de la zone au moment de la lecture, remise une seule fois."""
         return self._photos.pop(passage.id, None)
 
-    def _crop(self, image: np.ndarray) -> np.ndarray:
+    @staticmethod
+    def _crop(image: np.ndarray, box: tuple[float, float, float, float]) -> np.ndarray:
         height, width = image.shape[:2]
-        x1, y1, x2, y2 = self._area.box
+        x1, y1, x2, y2 = box
         return image[int(y1 * height) : int(y2 * height), int(x1 * width) : int(x2 * width)]
 
     def _turn(self, crop: np.ndarray) -> np.ndarray:
         return cv2.rotate(crop, ROTATIONS[self._area.rotate]) if self._area.rotate else crop.copy()
 
-    def _straighten(self, crop: np.ndarray) -> np.ndarray:
-        crop = self._turn(crop)
+    def _look_closely(self, image: np.ndarray) -> PlateReading | None:
+        reading = self._reader.read(self._straighten(image))
+        return reading if reading is not None and reading.width >= self._min_width else None
+
+    def _straighten(self, image: np.ndarray) -> np.ndarray:
+        crop = self._turn(self._crop(image, self._area.read_box or self._area.box))
         if self._area.squeeze < 1:
             size = (round(crop.shape[1] * self._area.squeeze), crop.shape[0])
             crop = cv2.resize(crop, size, interpolation=cv2.INTER_AREA)
         return crop
 
     def update(self, image: np.ndarray, tracks: list[Track], ts: float) -> list[Passage]:
-        crop = self._crop(image)
+        crop = self._crop(image, self._area.box)
         thumb = cv2.cvtColor(cv2.resize(crop, THUMB, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
         previous, self._previous = self._previous, thumb
         if previous is not None and _difference(previous, thumb) > MOVING:
@@ -113,7 +118,7 @@ class PlateAreaCollector:
             self._read_until = ts + READ_FOR_S  # l'état a changé pour de bon, ce n'est pas un simple passant
         self._moved = False
         self._calm = thumb  # suit aussi la lumière du jour
-        return self._read(crop, ts)
+        return self._read(image, ts)
 
     def look(self, image: np.ndarray, ts: float) -> str | None:
         """Plaque complète de la voiture garée, sans créer de passage : elle n'arrive pas maintenant."""
@@ -122,8 +127,7 @@ class PlateAreaCollector:
         if ts - self._looked > 3 * LOOK_EVERY_S:
             self._looks = []  # une autre voiture a pu prendre la place
         self._looked = ts
-        reading = self._reader.read(self._straighten(self._crop(image)))
-        if reading is not None and reading.width >= self._min_width:
+        if (reading := self._look_closely(image)) is not None:
             self._looks = [*self._looks, reading][-LOOKS:]
         result = vote(self._looks, self._formats)
         if result is None or not result.complete:
@@ -131,7 +135,7 @@ class PlateAreaCollector:
         self._looks = []
         return result.plate
 
-    def _read(self, crop: np.ndarray, ts: float) -> list[Passage]:
+    def _read(self, image: np.ndarray, ts: float) -> list[Passage]:
         if self._read_until == float("-inf"):
             return []
         if ts > self._read_until:
@@ -139,10 +143,9 @@ class PlateAreaCollector:
         if ts - self._last_read < READ_EVERY_S:
             return []
         self._last_read = ts
-        reading = self._reader.read(self._straighten(crop))
-        if reading is not None and reading.width >= self._min_width:
+        if (reading := self._look_closely(image)) is not None:
             self._readings.append(reading)
-            self._photo = self._turn(crop)
+            self._photo = self._turn(self._crop(image, self._area.box))
         result = vote(self._readings, self._formats)
         if result is not None and result.complete and result.readings >= SURE_READINGS:
             return self.close()
