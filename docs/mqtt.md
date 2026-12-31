@@ -47,6 +47,7 @@ configuration ; `<categorie>` vaut `person`, `animal` ou `vehicle`. Heures en IS
 - `type` vaut `start` ou `end` ; l'`id` est commun aux deux. `ended_at` et `duration_s` valent `null` au début.
 - `ended_at` est l'heure de la dernière détection ; `OFF` est publié `clear_s` secondes plus tard.
 - Après une coupure du broker, les états courants sont republiés ; les événements manqués ne le sont pas.
+  Une alerte partie juste au moment de la coupure peut arriver en retard : `at` donne son heure.
 - `label` précise un véhicule (`car`, `truck`, `bicycle`…). Pour un animal il vaut toujours `animal` : l'espèce rendue
   par le modèle était trop souvent fausse.
 - Un client doit ignorer les champs qu'il ne connaît pas.

@@ -97,7 +97,7 @@ class LiveSource:
                     self._read(container)
                 if not self._stop.is_set():
                     log.warning("%s : flux interrompu", self._id)
-            except (av.FFmpegError, OSError, IndexError) as exc:
+            except Exception as exc:  # même imprévue, une erreur ne doit pas arrêter la caméra pour de bon
                 if not failed:  # une ligne par panne ; le texte de l'erreur contiendrait l'URL
                     log.warning("%s : flux indisponible (%s), nouvel essai", self._id, type(exc).__name__)
                 failed = True

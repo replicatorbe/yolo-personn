@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 import time
 from datetime import datetime
@@ -153,8 +154,7 @@ class App:
         if not self._dry_run:
             for message in self._discovery:
                 self._transport.send(message)
-        self._purge()
-        self._count_traffic()
+        self._tidy()
         self._transport.start()
         for controller in self._controllers.values():
             controller.start()
@@ -172,6 +172,13 @@ class App:
             self._transport.stop()
             self._repository.close()
             log.info("arrêté")
+
+    def _tidy(self) -> None:
+        for task in (self._purge, self._count_traffic):
+            try:
+                task()
+            except (OSError, sqlite3.Error) as exc:  # disque plein, base bloquée : la surveillance continue
+                log.error("entretien impossible (%s)", type(exc).__name__)
 
     def _purge(self) -> None:
         if self._dry_run:
@@ -197,8 +204,7 @@ class App:
         previous = {cid: (0, 0) for cid in self._controllers}
         started = time.monotonic()
         while not stop.wait(REPORT_S):
-            self._purge()
-            self._count_traffic()
+            self._tidy()
             elapsed, started = time.monotonic() - started, time.monotonic()
             parts = []
             for cid, controller in self._controllers.items():

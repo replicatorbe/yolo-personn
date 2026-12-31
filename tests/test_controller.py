@@ -1,9 +1,11 @@
 import json
+import sqlite3
 
 import cv2
 import numpy as np
 from helpers import FakeTransport, det
 
+from yolo_personn.app import App
 from yolo_personn.config import CameraConfig
 from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.models.alerts import AlertBook, AlertRule
@@ -249,3 +251,29 @@ def test_alert_only_when_someone_enters_the_zone():
     assert alerts_for(passing, [])[0] == 1
     entering = [[p] if i < 12 else [p, house] for i, p in enumerate(street)]
     assert alerts_for(entering, HOUSE)[0] == 1
+
+
+def test_end_is_announced_even_when_nothing_can_be_saved(tmp_path):
+    class Full(PhotoStore):
+        def save(self, sighting, image):
+            raise OSError("disque plein")
+
+    repository, transport = Repository(":memory:"), FakeTransport()
+    config = CameraConfig(id="cam", name="Cam", url="x", photos=["person"])
+    detector = ScriptedDetector([det()])
+    controller = CameraController(
+        config, ListSource(still(20)), detector, transport, MqttView("base"), repository, store=Full(tmp_path)
+    )
+    repository._db.execute("PRAGMA query_only = ON")
+    controller.run()
+    assert transport.on("person/state") == ["OFF", "ON", "OFF"]
+
+
+def test_housekeeping_failure_does_not_stop_the_application(caplog):
+    def full(*_):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    app = App.__new__(App)
+    app._purge, app._count_traffic = full, full
+    app._tidy()
+    assert caplog.text.count("entretien impossible") == 2

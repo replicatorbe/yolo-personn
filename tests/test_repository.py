@@ -1,4 +1,7 @@
+import sqlite3
 import stat
+
+import pytest
 
 from yolo_personn.models.domain import Category, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
@@ -91,3 +94,16 @@ def test_spot_changes_are_filtered_and_purged():
     assert repo.spot_changes() == changes
     assert repo.spot_changes(since=150) == repo.spot_changes(camera_id="b") == changes[1:]
     assert repo.purge_history(before=150) == 1 and repo.spot_changes() == changes[1:]
+
+
+def test_full_disk_loses_history_but_never_stops_the_watch(caplog):
+    repository = Repository(":memory:")
+    repository._db.execute("PRAGMA query_only = ON")
+    for _ in range(3):
+        repository.add_spot_change(SpotChange("cam", "Voiture", True, 1.0))
+    assert caplog.text.count("historique non enregistré") == 1
+    with pytest.raises(sqlite3.Error):  # demandé par quelqu'un : il doit le savoir
+        repository.save_vehicle(Vehicle("1ABC234", "Voiture"))
+    repository._db.execute("PRAGMA query_only = OFF")
+    repository.add_spot_change(SpotChange("cam", "Voiture", True, 1.0))
+    assert len(repository.spot_changes()) == 1

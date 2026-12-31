@@ -51,3 +51,12 @@ def test_clean_stop_announces_offline():
     client.on_connect(None, None, None, OK, None)
     transport.stop()
     assert published(client)[-1] == ("base/status", "offline")
+
+
+def test_only_events_wait_for_an_acknowledgement():
+    """Un état non confirmé serait renvoyé après une coupure, derrière le bon."""
+    transport, client = make()
+    client.on_connect(None, None, None, OK, None)
+    transport.send(Message("s", "ON", True))
+    transport.send(Message("e", "alerte", False))
+    assert [(c.args[0], c.kwargs["qos"]) for c in client.publish.call_args_list[1:]] == [("s", 0), ("e", 1)]

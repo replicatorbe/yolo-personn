@@ -1,10 +1,13 @@
+import time
+from types import SimpleNamespace
+
 import av
 import cv2
 import numpy as np
 import pytest
 
 from yolo_personn.services.motion import SIZE
-from yolo_personn.services.video import Frame
+from yolo_personn.services.video import Frame, LiveSource
 
 SCENE = cv2.resize(
     np.random.default_rng(2).integers(0, 255, (9, 16, 3), np.uint8),
@@ -38,3 +41,32 @@ def test_colors_are_computed_once_and_only_on_demand():
     assert picture.calls == 0
     assert frame.image.shape == SCENE.shape and frame.image is frame.image
     assert picture.calls == 1
+
+
+def test_unexpected_error_takes_the_camera_offline_then_it_comes_back(monkeypatch):
+    opened = []
+
+    class Container:
+        streams = SimpleNamespace(video=[SimpleNamespace(codec_context=SimpleNamespace(thread_count=0))])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_): ...
+
+        def decode(self, stream):
+            yield object()
+            if len(opened) == 1:
+                raise RuntimeError("imprévu")
+            time.sleep(5)
+
+    monkeypatch.setattr(av, "open", lambda *a, **k: opened.append(1) or Container())
+    source = LiveSource("cam", "rtsp://x", reconnect_s=1.2)
+    source.start()
+    seen = []
+    for frame in source.frames(20):
+        seen.append(frame is not None)
+        if seen[-1] and False in seen:
+            break
+    source.stop()
+    assert len(opened) == 2

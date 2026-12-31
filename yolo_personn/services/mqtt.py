@@ -60,7 +60,10 @@ class MqttTransport:
         self._client.loop_start()
 
     def _publish(self, message: Message) -> mqtt.MQTTMessageInfo:
-        return self._client.publish(message.topic, message.payload, qos=1, retain=message.retain)
+        # Un état sans accusé de réception : sinon, après une coupure, la bibliothèque renverrait les anciens
+        # derrière les bons. Un événement, une alerte surtout, ne doit pas se perdre : il porte son heure.
+        qos = 0 if message.retain else 1
+        return self._client.publish(message.topic, message.payload, qos=qos, retain=message.retain)
 
     def _on_connect(self, _client, _userdata, _flags, reason, _properties) -> None:
         if reason.is_failure:

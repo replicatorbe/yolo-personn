@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -14,6 +15,8 @@ from yolo_personn.models.geometry import ZoneFilter
 from yolo_personn.models.parking import SpotChange, SpotState
 from yolo_personn.models.plates import Passage, Vehicle, compatible, contains
 from yolo_personn.models.traffic import StreetPass
+
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS vehicles (plate TEXT PRIMARY KEY, name TEXT NOT NULL, grp TEXT NOT NULL);
@@ -107,6 +110,7 @@ class Repository:
             # données personnelles : lisibles par le seul propriétaire, dès la création
             os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
             path.chmod(0o600)
+        self._failing = False
         self._lock = threading.Lock()  # une connexion partagée par les threads
         self._db = sqlite3.connect(path, check_same_thread=False, timeout=10)
         self._db.create_function("plate_contains", 2, _plate_contains, deterministic=True)
@@ -120,6 +124,16 @@ class Repository:
     def _write(self, sql: str, values: tuple = ()) -> int:
         with self._lock, self._db:
             return self._db.execute(sql, values).rowcount
+
+    def _note(self, sql: str, values: tuple) -> None:
+        """Écrit l'historique. Son échec (disque plein) est journalisé, sans gêner la surveillance."""
+        try:
+            self._write(sql, values)
+            self._failing = False
+        except sqlite3.Error as exc:
+            if not self._failing:
+                log.error("historique non enregistré (%s)", type(exc).__name__)
+            self._failing = True
 
     def _read(self, sql: str, values: list | tuple = ()) -> list[tuple]:
         with self._lock:
@@ -141,13 +155,13 @@ class Repository:
     # --- historique
 
     def add_passage(self, p: Passage) -> None:
-        self._write(
+        self._note(
             "INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)",
             (p.id, p.camera_id, p.seen_at, p.plate, p.confidence, p.readings),
         )
 
     def add_sighting(self, s: Sighting) -> None:
-        self._write(
+        self._note(
             "INSERT INTO sightings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 s.id, s.camera_id, s.category, s.label, s.confidence,
@@ -156,13 +170,13 @@ class Repository:
         )  # fmt: skip
 
     def add_event(self, e: PresenceEvent) -> None:
-        self._write(
+        self._note(
             "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)",
             (e.id, e.camera_id, e.category, e.label, e.confidence, e.started_at, e.ended_at),
         )
 
     def add_spot_change(self, c: SpotChange) -> None:
-        self._write("INSERT INTO spot_changes VALUES (?, ?, ?, ?)", (c.camera_id, c.name, c.occupied, c.at))
+        self._note("INSERT INTO spot_changes VALUES (?, ?, ?, ?)", (c.camera_id, c.name, c.occupied, c.at))
 
     def spot_changes(
         self, since: float | None = None, until: float | None = None, camera_id: str | None = None
@@ -177,13 +191,13 @@ class Repository:
 
     def rename_arrival(self, camera_id: str, at: float, old: str, new: str) -> None:
         """Véhicule identifié après son arrivée."""
-        self._write(
+        self._note(
             "UPDATE spot_changes SET name = ? WHERE camera_id = ? AND at = ? AND name = ? AND occupied = 1",
             (new, camera_id, at, old),
         )
 
     def add_street_pass(self, p: StreetPass) -> None:
-        self._write(
+        self._note(
             "INSERT INTO traffic VALUES (?, ?, ?, ?, ?)", (p.camera_id, p.at, p.direction, p.kind, p.color)
         )
 
@@ -192,7 +206,7 @@ class Repository:
         return {"up": 0, "down": 0, **dict(rows)}
 
     def save_spot(self, camera_id: str, s: SpotState, seen: float) -> None:
-        self._write(
+        self._note(
             "INSERT OR REPLACE INTO spot_states VALUES (?, ?, ?, ?, ?, ?, ?)",
             (camera_id, s.spot_id, s.occupied, s.since, s.vehicle, s.usual, seen),
         )

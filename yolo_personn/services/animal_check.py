@@ -43,7 +43,11 @@ class ModelCheck:
         return self._detector.detect(image, PERSON)
 
     def label(self, photo: np.ndarray) -> str | None:
-        found = self.detect(photo)
+        try:
+            found = self.detect(photo)
+        except Exception:
+            log.exception("second avis impossible, la photo reste celle d'une personne")
+            return None
         animals = [d for d in found if d.category is Category.ANIMAL and d.confidence >= ANIMAL]
         if not animals or any(d.category is Category.PERSON for d in found):
             return None
@@ -95,7 +99,7 @@ class PersonFilter:
             if track.id not in self._people and not is_infrared(image):
                 if ts - self._refused.get(track.id, float("-inf")) >= ASK_AGAIN_S:
                     if found is None:
-                        found = self._check.detect(image)
+                        found = self._look(image)
                     if not self._is_person(track.box, found, ts):
                         self._refused[track.id] = ts
                 if track.id in self._refused and self._refused[track.id] + ASK_AGAIN_S > ts:
@@ -104,6 +108,13 @@ class PersonFilter:
             self._people[track.id] = ts
             self._refused.pop(track.id, None)
         return [t for t in tracks if t.id not in refused]
+
+    def _look(self, image: np.ndarray) -> list[Detection]:
+        try:
+            return self._check.detect(image)
+        except Exception:  # sans avis possible, la personne est annoncée
+            log.exception("second avis impossible, la personne est annoncée")
+            return []
 
     def _forget(self, ts: float) -> None:
         self._people = {i: at for i, at in self._people.items() if ts - at <= MOVING_TTL}

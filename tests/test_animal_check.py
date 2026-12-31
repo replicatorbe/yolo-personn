@@ -160,3 +160,15 @@ def test_a_passer_by_does_not_confirm_a_reflection_on_the_property():
             Repository(":memory:"), alerts=AlertBook([rule]), animal_check=opinions,
         ).run()  # fmt: skip
         assert [m.topic for m in transport.messages].count("base/alert") == expected
+
+
+def test_person_is_announced_when_the_second_opinion_fails():
+    class Broken:
+        found = ()
+
+        def detect(self, image, *_):
+            raise RuntimeError("modèle")
+
+    show = watch(Broken())
+    assert any(show(100 + i / 4, 10 + i) for i in range(4))
+    assert ModelCheck(Broken()).label(np.zeros((9, 9, 3), np.uint8)) is None

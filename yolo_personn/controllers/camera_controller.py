@@ -345,7 +345,11 @@ class CameraController:
                 animal = self._animal_check.label(image)
                 if animal is not None:
                     sighting.category, sighting.label = Category.ANIMAL, animal
-            sighting.photo = self._store.save(sighting, image)
+            try:
+                sighting.photo = self._store.save(sighting, image)
+            except OSError as exc:  # disque plein
+                log.error("%s : photo non enregistrée (%s)", self._config.id, type(exc).__name__)
+                continue
             self._repository.add_sighting(sighting)
 
     def _publish(self, events) -> None:
