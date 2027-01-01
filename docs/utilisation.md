@@ -128,6 +128,10 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
   animal et aucune personne au même endroit. Il réduit les fausses alertes sans les supprimer, et peut retarder l'annonce de
   quelqu'un déjà penché. Sans effet sur une image de nuit en noir et blanc. À réserver à une caméra où un animal passe tout
   près : l'avis prend une demi-seconde sur un petit processeur.
+- `confirm_people: true`, plus strict, n'annonce une personne que si le modèle précis la voit aussi au même endroit, même à
+  peine, de jour comme en noir et blanc : des sacs, un vélo ou des jouets qui trompent le petit modèle ne donnent plus rien.
+  À réserver aux caméras où l'on voit les gens en entier, car une personne penchée tout près peut ne pas être reconnue. Si
+  l'avis est impossible, la personne est annoncée.
 - `confirm: [jardin]`, dans une règle d'`alerts`, demande le second avis avant d'alerter pour une personne : des gouttes ou
   des guirlandes, la nuit, trompent le petit modèle mais pas le précis. La question est reposée tant que la présence dure,
   et l'alerte part si l'avis est impossible. Présence et photos ne changent pas. À réserver aux caméras extérieures : de

@@ -28,6 +28,9 @@ CLEAR_ANIMAL = 0.5
 CLEAR_PERSON = 0.6
 DOUBT_S = 10.0  # après un animal, seule une personne nette est crue au même endroit
 ASK_AGAIN_S = 0.5
+# Refusée depuis un moment : sans doute un objet, et chaque avis coûte du calcul.
+LONG_REFUSED_S = 5.0
+ASK_RARELY_S = 2.0
 # Un seau pris pour une personne : son cadre ne varie pas et le modèle précis n'y voit jamais personne.
 # L'un sans l'autre arrive aussi aux vraies personnes, assises ou penchées.
 STEADY_IOU = 0.85
@@ -91,6 +94,7 @@ class _Opinion:
 
     def __init__(self, check: AnimalCheck, image: np.ndarray):
         self._check, self._image = check, image
+        self.infrared = is_infrared(image)
 
     @cached_property
     def found(self) -> list[Detection] | None:
@@ -130,12 +134,15 @@ class PersonFilter:
 
     Ce modèle est lent : il n'est consulté qu'au moment d'annoncer quelqu'un, tant qu'il y voit un animal,
     puis de temps en temps si la personne reste figée.
+
+    `confirm` : plus strict, une personne n'est admise que si ce modèle la voit aussi, même à peine.
     """
 
-    def __init__(self, check: AnimalCheck):
+    def __init__(self, check: AnimalCheck, confirm: bool = False):
         self._check = check
+        self._confirm = confirm
         self._people: dict[int, float] = {}  # personnes admises -> dernière vue
-        self._refused: dict[int, float] = {}  # -> dernier avis
+        self._refused: dict[int, tuple[float, float]] = {}  # -> premier et dernier avis
         self._doubts: list[tuple[Box, float]] = []
         self._steady: dict[int, _Steady] = {}
         self._objects: list[_Object] = []
@@ -145,11 +152,12 @@ class PersonFilter:
         people = [t for t in tracks if t.category is Category.PERSON]
         if not people:
             return tracks
-        if is_infrared(image):  # ce modèle y est trop peu sûr
-            self._steady = {}
-            self._people |= {t.id: ts for t in people}
-            return tracks
         opinion = _Opinion(self._check, image)
+        if opinion.infrared:  # ce modèle y est trop peu sûr
+            self._steady = {}
+            if not self._confirm:
+                self._people |= {t.id: ts for t in people}
+                return tracks
         refused = {t.id for t in people if not self._admits(t, opinion, ts)}
         return [t for t in tracks if t.id not in refused]
 
@@ -158,12 +166,13 @@ class PersonFilter:
             self._people.pop(track.id, None)
             return False
         if track.id not in self._people:
-            if ts - self._refused.get(track.id, float("-inf")) < ASK_AGAIN_S:
+            first, last = self._refused.get(track.id, (ts, float("-inf")))
+            if ts - last < (ASK_RARELY_S if last - first >= LONG_REFUSED_S else ASK_AGAIN_S):
                 return False
-            if not self._is_person(track.box, opinion.found or [], ts):
-                self._refused[track.id] = ts
+            if not self._is_someone(track.box, opinion, ts):
+                self._refused[track.id] = (first, ts)
                 return False
-        elif self._never_seen(track, opinion, ts):
+        elif not opinion.infrared and self._never_seen(track, opinion, ts):
             log.info("personne immobile jamais confirmée : c'est un objet")
             self._objects.append(_Object(track.box, ts, ts))
             del self._people[track.id], self._steady[track.id]
@@ -201,10 +210,15 @@ class PersonFilter:
 
     def _forget(self, ts: float) -> None:
         self._people = {i: at for i, at in self._people.items() if ts - at <= MOVING_TTL}
-        self._refused = {i: at for i, at in self._refused.items() if ts - at <= DOUBT_S}
+        self._refused = {i: asked for i, asked in self._refused.items() if ts - asked[1] <= DOUBT_S}
         self._doubts = [(box, at) for box, at in self._doubts if ts - at <= DOUBT_S]
         self._steady = {i: s for i, s in self._steady.items() if i in self._people}
         self._objects = [o for o in self._objects if ts - o.seen <= OBJECT_TTL]
+
+    def _is_someone(self, box: Box, opinion: _Opinion, ts: float) -> bool:
+        if self._confirm:
+            return opinion.maybe_someone(box)
+        return self._is_person(box, opinion.found or [], ts)
 
     def _is_person(self, box: Box, found: list[Detection], ts: float) -> bool:
         def best(category: Category) -> float:

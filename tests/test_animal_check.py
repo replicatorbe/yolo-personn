@@ -57,8 +57,8 @@ class Opinions:
         return self.found
 
 
-def watch(opinions, image=COLOUR):
-    tracker, people = Tracker(), PersonFilter(opinions)
+def watch(opinions, image=COLOUR, confirm=False):
+    tracker, people = Tracker(), PersonFilter(opinions, confirm)
 
     def show(ts, x):
         """Quelqu'un marche ; rend vrai s'il est annoncé."""
@@ -222,3 +222,47 @@ def test_nothing_becomes_an_object_without_an_opinion_or_in_infrared():
     assert all(stay(watch(broken := Broken()), broken, 90, 100)[3:])
     grey = np.full((360, 640, 3), 90, np.uint8)
     assert all(stay(watch(quiet := Opinions(), grey), quiet, 90, 100)[3:])
+
+
+GREY = np.full((360, 640, 3), 90, np.uint8)
+
+
+@pytest.mark.parametrize("image", [COLOUR, GREY])
+def test_with_confirmation_only_someone_seen_by_both_models_is_announced(image):
+    opinions = Opinions()
+    show = watch(opinions, image, confirm=True)
+    assert not any(show(100 + i / 4, 300 + i % 2) for i in range(80))  # des sacs, vingt secondes
+    assert opinions.asked <= 20  # le modèle est lent
+    opinions.found = [det(conf=0.15)]  # quelqu'un arrive devant
+    assert any(show(120 + i / 4, 300 + i) for i in range(10))
+    opinions.found = []  # déjà admis : un avis manqué ne l'efface pas
+    assert show(122.5, 310)
+
+
+@pytest.mark.parametrize("image", [COLOUR, GREY])
+def test_with_confirmation_a_seen_person_is_told_at_once(image):
+    opinions = Opinions()
+    opinions.found = [det(conf=0.3)]
+    show = watch(opinions, image, confirm=True)
+    assert [show(100 + i / 4, 10 + i) for i in range(6)] == [False, False] + [True] * 4
+
+
+def test_with_confirmation_the_person_is_told_when_no_opinion_can_be_given():
+    class Broken(Opinions):
+        def detect(self, image):
+            raise RuntimeError("modèle")
+
+    show = watch(Broken(), confirm=True)
+    assert any(show(100 + i / 4, 10 + i) for i in range(4))
+
+
+def test_presence_is_confirmed_where_asked():
+    for found, told in (([], []), ([det(conf=0.9)], [Category.PERSON])):
+        repository, opinions = Repository(":memory:"), Opinions()
+        opinions.found = found
+        CameraController(
+            CameraConfig(id="cam", name="Cam", url="x", confirm_people=True), ListSource(still(20)),
+            ScriptedDetector([det(conf=0.8)]), FakeTransport(), MqttView("base"), repository,
+            animal_check=opinions,
+        ).run()  # fmt: skip
+        assert [e.category for e in repository.events()] == told

@@ -94,7 +94,8 @@ class CameraController:
         )
         self._entrance = EntranceWatch(config.entrance.zone) if config.entrance else None
         self._animal_check = animal_check if config.check_animals else None
-        self._people = PersonFilter(animal_check) if animal_check and config.check_people else None
+        asked = config.check_people or config.confirm_people
+        self._people = PersonFilter(animal_check, config.confirm_people) if animal_check and asked else None
         self._confirm = PersonConfirm(animal_check) if animal_check else None
         self._places = PlaceFinder(config.property_zone, config.gate_zone)
         self._gate = GateWatch(config.gate_wait_s)

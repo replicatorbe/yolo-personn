@@ -63,9 +63,7 @@ class DetectorConfig(Model):
     model: str = "models/yolo26n.pt"
     device: str = "auto"
     imgsz: int = Field(640, ge=160)
-    check_model: str = (
-        "models/yolo26m.pt"  # chargé seulement si une caméra demande check_animals ou check_people
-    )
+    check_model: str = "models/yolo26m.pt"  # chargé seulement si une caméra demande un second avis
     look_model: str = "models/clip-vit-b32-vision-int8.onnx"  # seulement si une caméra demande traffic
 
 
@@ -269,6 +267,7 @@ class CameraConfig(CameraSettings):
     ] = []  # statues : une « personne » dedans est ignorée
     check_animals: bool = False  # second avis sur les photos de personnes
     check_people: bool = False  # second avis avant d'annoncer une personne
+    confirm_people: bool = False  # plus strict : annoncée seulement si le modèle précis la voit aussi
     steady_glare: bool = False  # reflets pris pour des personnes
 
     @model_validator(mode="before")
