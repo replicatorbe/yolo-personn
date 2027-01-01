@@ -33,6 +33,7 @@ VEILED_EMPTY, VEILED_DOUBT = (
     0.2,
 )  # part du grain du sol : 0.19 au plus avec une voiture, 0.34 au moins sans
 VEILED_SUDDEN_RATIO = 2.5
+WITNESS_S = 30.0  # entre la voiture vue sur le chemin et la place couverte : 15 s au plus, mesuré
 GAP_S = 5.0  # images manquantes : le mouvement a pu échapper
 SETTLED_S = 7200.0  # sans mouvement vu, un état aussi durable finit par être admis
 # le voile lisse l'image, il n'ajoute pas de grain : du sol vu aussi longtemps de jour est du sol.
@@ -107,10 +108,14 @@ class SpotWatcher:
             return None
         return value < threshold
 
-    def update(self, image: np.ndarray, ts: float, read_at: float | None = None) -> SpotState | None:
+    def update(
+        self, image: np.ndarray, ts: float, read_at: float | None = None, seen_at: float | None = None
+    ) -> SpotState | None:
         """Rend le nouvel état quand il change, sinon None.
 
         `read_at` : plaque de la voiture habituelle lue à l'instant ; une arrivée se passe alors de saut.
+        `seen_at` : dernière voiture vue sur le chemin, si des caméras le surveillent. Sans elle, un saut ne
+        prouve rien : des gouttes sur l'objectif lissent le sol comme une carrosserie.
         """
         if ts - self._sampled < SAMPLE_S:
             return None
@@ -133,6 +138,8 @@ class SpotWatcher:
             return None
         moved_at = self._moved_at if occupied else max(self._moved_at, self._cleared_at)
         sudden = self.state is None or self._candidate_at - moved_at < MOVE_MEMORY_S
+        if occupied and self.state is not None and seen_at is not None:
+            sudden = sudden and abs(self._candidate_at - seen_at) <= WITNESS_S
         since = self._candidate_at
         if not sudden and occupied and read_at is not None:
             sudden, since = True, max(since, read_at)

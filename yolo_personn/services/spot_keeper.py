@@ -8,7 +8,14 @@ from dataclasses import replace
 import numpy as np
 
 from yolo_personn.config import SpotConfig
-from yolo_personn.models.parking import OTHER, Movement, ParkedPlates, SpotChange, SpotState
+from yolo_personn.models.parking import (
+    OTHER,
+    Movement,
+    ParkedPlates,
+    SpotChange,
+    SpotState,
+    VehicleSightings,
+)
 from yolo_personn.models.plates import Passage, clean, compatible
 from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.parking import SpotWatcher
@@ -30,12 +37,14 @@ class SpotKeeper:
         parked: ParkedPlates,
         repository: Repository,
         record: bool = True,
+        sightings: VehicleSightings | None = None,
     ):
         self._camera_id = camera_id
         self._watchers = [(s, SpotWatcher(s)) for s in spots]
         self._parked = parked
         self._repository = repository
         self._record = record
+        self._sightings = sightings or VehicleSightings()
         self._foreign: tuple[str, float] | None = None  # dernière plaque étrangère lue par cette caméra
         self._left: dict[str, float] = {}  # dernier départ de chaque place
         self._saved = float("-inf")
@@ -76,7 +85,7 @@ class SpotKeeper:
         changed = []
         for spot, watcher in self._watchers:
             before = watcher.state
-            state = watcher.update(image, ts, self._read_at(spot, ts))
+            state = watcher.update(image, ts, self._read_at(spot, ts), self._seen_at(spot))
             if state is not None:
                 changed.append(self._changed(spot, watcher, before, state, ts))
             elif before is not None and before.unidentified and ts - (before.since or 0) <= LATE_S:
@@ -89,10 +98,10 @@ class SpotKeeper:
     def _changed(
         self, spot: SpotConfig, watcher: SpotWatcher, before: SpotState | None, state: SpotState, ts: float
     ) -> SpotState:
-        self._log(spot, "occupée" if state.occupied else "vide", f"grain {watcher.grain:.3f}")
         label = state.name
         if before is None:
-            state = self._resumed(state, ts)
+            state = self._resumed(spot, state, ts)
+        self._log(spot, "occupée" if state.occupied else "vide", f"grain {watcher.grain:.3f}")
         if state.occupied:
             if before is not None and (plate := self._arrival(spot, state)):
                 state = self._with_plate(spot, state, plate)
@@ -136,6 +145,13 @@ class SpotKeeper:
         read_at = self._parked.last_seen(spot.plate) if spot.plate else float("-inf")
         return read_at if read_at >= max(ts - BEFORE_S, left) else None
 
+    def _seen_at(self, spot: SpotConfig) -> float | None:
+        """Dernière voiture vue sur le chemin, sauf celle qui vient de partir ; None : non surveillé."""
+        if not spot.seen_by:
+            return None
+        seen_at = self._sightings.last(spot.seen_by)
+        return seen_at if seen_at >= self._left.get(spot.id, float("-inf")) + LEAVING_S else float("-inf")
+
     def _arrival(self, spot: SpotConfig, state: SpotState) -> str | None:
         if not spot.plate or state.since is None:
             return None
@@ -174,9 +190,15 @@ class SpotKeeper:
             self._repository.rename_arrival(self._camera_id, old.since, old.label, new.label)
         return new
 
-    def _resumed(self, state: SpotState, ts: float) -> SpotState:
+    def _resumed(self, spot: SpotConfig, state: SpotState, ts: float) -> SpotState:
         saved = self._repository.spot(self._camera_id, state.spot_id) if self._record else None
-        if saved is None or saved.occupied != state.occupied or ts - saved.seen > RESUME_S:
+        if saved is None or ts - saved.seen > RESUME_S:
+            return state
+        if spot.seen_by and state.occupied and not saved.occupied:
+            return replace(
+                state, occupied=False, since=saved.since
+            )  # vide à l'arrêt : l'arrivée reste à prouver
+        if saved.occupied != state.occupied:
             return state
         return replace(state, since=saved.since, vehicle=saved.vehicle, usual=saved.usual)
 

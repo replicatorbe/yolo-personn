@@ -13,7 +13,7 @@ from yolo_personn.controllers.camera_controller import CameraController
 from yolo_personn.controllers.web_controller import create_app
 from yolo_personn.models.alerts import AlertBook
 from yolo_personn.models.domain import Category
-from yolo_personn.models.parking import ParkedPlates
+from yolo_personn.models.parking import ParkedPlates, VehicleSightings
 from yolo_personn.models.repository import Repository
 from yolo_personn.services.animal_check import ModelCheck
 from yolo_personn.services.detector import Detector, YoloDetector
@@ -86,6 +86,7 @@ class App:
         self._follows_traffic = any(c.traffic for c in cameras)
         gate_vehicle = next((c.id for c in cameras if c.gate_vehicle), "")
         look = make_look(config.detector.look_model) if self._follows_traffic or gate_vehicle else None
+        sightings = VehicleSightings()
         self._house = HouseReporter(self._transport, view, [c.id for c in cameras])
         self._controllers = {
             c.id: CameraController(
@@ -100,6 +101,7 @@ class App:
                 record=not dry_run,
                 alerts=alerts,
                 parked=parked,
+                sightings=sightings,
                 animal_check=check,
                 house=self._house,
                 look=look,

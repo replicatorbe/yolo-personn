@@ -16,7 +16,7 @@ from yolo_personn.models.alerts import AlertBook
 from yolo_personn.models.domain import Box, Category, Detection, PresenceEvent, Sighting
 from yolo_personn.models.geometry import ZoneFilter
 from yolo_personn.models.house import GateWatch, Place, PlaceFinder, closest
-from yolo_personn.models.parking import ParkedPlates, SpotState
+from yolo_personn.models.parking import ParkedPlates, SpotState, VehicleSightings
 from yolo_personn.models.plates import Passage, Vehicle
 from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.animal_check import AnimalCheck, PersonConfirm, PersonFilter
@@ -63,6 +63,7 @@ class CameraController:
         house: HouseReporter | None = None,
         alert_photo: bool = False,
         look: VehicleLook | None = None,
+        sightings: VehicleSightings | None = None,
     ):
         """`record` : False pour un essai, rien n'est alors enregistré."""
         self.config = self._config = config
@@ -81,7 +82,8 @@ class CameraController:
         self.present: dict[Category, PresenceEvent] = {}
         self._motion = MotionDetector()
         self._parked = parked or ParkedPlates()
-        self._spots = SpotKeeper(config.id, config.spots, self._parked, repository, record)
+        self._sightings = sightings or VehicleSightings()
+        self._spots = SpotKeeper(config.id, config.spots, self._parked, repository, record, self._sightings)
         self._objects = [ObjectWatcher(config.id, o, repository, record) for o in config.objects]
         self._traffic = (
             TrafficWatch(config.id, config.traffic.approaching, look or VehicleLook())
@@ -139,6 +141,8 @@ class CameraController:
         self._set_online(frame is not None)
         if frame is None:
             now = time.time()
+            if self.frames:  # caméra perdue : une voiture a pu passer sans être vue
+                self._sightings.saw(self._config.id, now)
             self._publish(self._presence.update([], now))
             self._house.people(self._config.id, [], now, self._config.clear_s)
         else:
@@ -291,6 +295,8 @@ class CameraController:
                 event.place = nearest
                 if track.category in self.present:
                     self._transport.send(self._view.attributes(event, self._config.name))
+            if track.category is Category.VEHICLE and place is not Place.STREET:
+                self._sightings.saw(self._config.id, ts)
             if track.category is Category.PERSON:
                 seen.add(place)
                 if place is Place.GATE:

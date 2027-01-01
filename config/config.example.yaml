@@ -118,5 +118,6 @@ cameras:
         threshold: 0.05     # grain au-dessus duquel la place est vide
         # plate: 1ABC234    # sa voiture habituelle : garée, elle n'est plus comptée comme un passage
         # ground: [0.25, 0.4, 0.31, 0.6]  # sol voisin jamais couvert : départ vu même si le soleil voile l'objectif
+        # seen_by: [portail]  # caméras du chemin : sans voiture vue par l'une d'elles, c'est de la pluie sur l'objectif
         # infrared_box: [0.02, 0.4, 0.1, 0.6]  # autre zone la nuit, avec infrared_threshold
         # infrared_threshold: 0.035  # si la caméra passe en noir et blanc la nuit

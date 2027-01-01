@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from yolo_personn.models.plates import clean, compatible
@@ -63,6 +64,22 @@ class Movement:
     vehicle: str | None
     group: str | None
     usual: bool | None
+
+
+class VehicleSightings:
+    """Dernier véhicule vu par chaque caméra ailleurs que dans la rue, partagé entre elles."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._seen: dict[str, float] = {}
+
+    def saw(self, camera_id: str, ts: float) -> None:
+        with self._lock:
+            self._seen[camera_id] = ts
+
+    def last(self, camera_ids: Iterable[str]) -> float:
+        with self._lock:
+            return max((self._seen.get(i, float("-inf")) for i in camera_ids), default=float("-inf"))
 
 
 class ParkedPlates:

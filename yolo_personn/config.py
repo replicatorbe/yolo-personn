@@ -148,6 +148,8 @@ class SpotConfig(Model):
     # sol voisin jamais couvert, pour voir un départ quand le soleil voile l'objectif
     ground: tuple[Fraction, Fraction, Fraction, Fraction] | None = None
     plate: str = ""  # voiture habituelle : garée, elle n'est plus comptée comme un passage
+    # caméras du chemin : si aucune n'a vu de voiture, ce n'est sans doute que de la pluie sur l'objectif
+    seen_by: list[str] = []
 
     @model_validator(mode="after")
     def _ordered(self) -> SpotConfig:
@@ -313,6 +315,8 @@ class Config(Model):
             raise ValueError("deux caméras ont le même identifiant")
         if "house" in ids:
             raise ValueError("house est réservé à l'état de la maison")
+        if unknown := {i for c in self.cameras for s in c.spots for i in s.seen_by} - set(ids):
+            raise ValueError(f"seen_by cite une caméra inconnue : {', '.join(sorted(unknown))}")
         cars = [s.id for c in self.cameras for s in c.spots if s.plate]
         if len(cars) != len(set(cars)):
             raise ValueError("deux voitures suivies ont le même identifiant de place")

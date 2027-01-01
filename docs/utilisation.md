@@ -101,6 +101,11 @@ la voiture, où chercher la plaque. `box` garde sa taille, car c'est elle qui re
    À vérifier sur des images voilées avec la voiture : si l'image est sombre et bruitée, ne pas utiliser `ground`.
    Un retour sous un voile épais demande que la plaque (`plate`) soit lue par une des caméras.
 
+7. Si la pluie tombe sur l'objectif, ajouter `seen_by: [portail]` : les caméras qui voient passer les voitures entre la rue et
+   la place. Des gouttes lissent le sol comme une carrosserie ; une arrivée ne compte alors que si l'une d'elles a vu une
+   voiture hors de la rue à 30 secondes près, ou si la plaque a été lue. Sinon elle attend 2 heures. Ces caméras ont besoin
+   d'une `property_zone` ou d'une `gate_zone` si elles voient aussi la rue.
+
 Une arrivée est annoncée 5 secondes après que la voiture couvre la place, un départ après 15 secondes : le soleil qui voile
 l'objectif imite un départ pendant plusieurs secondes.
 

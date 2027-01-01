@@ -2,12 +2,13 @@ import json
 
 import numpy as np
 import pytest
-from helpers import FakeTransport
+from helpers import FakeTransport, det
 from test_controller import ListSource, OnePlate, ScriptedDetector
 
-from yolo_personn.config import CameraConfig, PlateAreaConfig, SpotConfig
+from yolo_personn.config import CameraConfig, Config, PlateAreaConfig, SpotConfig
 from yolo_personn.controllers.camera_controller import CameraController
-from yolo_personn.models.parking import OTHER, UNIDENTIFIED, ParkedPlates
+from yolo_personn.models.domain import Category
+from yolo_personn.models.parking import OTHER, UNIDENTIFIED, ParkedPlates, VehicleSightings
 from yolo_personn.models.plates import Passage, PlateReading, Vehicle
 from yolo_personn.models.repository import Repository
 from yolo_personn.services.plate_area import PlateAreaCollector
@@ -29,13 +30,18 @@ class Story:
         self.repository = repository or Repository(":memory:")
         self.parked = ParkedPlates()
         self.parked.expect(NEIGHBOUR)
-        self.keeper = SpotKeeper("cam", [spot], self.parked, self.repository)
+        self.road = VehicleSightings()
+        self.keeper = SpotKeeper("cam", [spot], self.parked, self.repository, sightings=self.road)
         self.ts = start
 
     def show(self, image, seconds):
         for _ in range(seconds):
             self.keeper.update(image, self.ts)
             self.ts += 1
+        return self
+
+    def drive(self):
+        self.road.saw("gate", self.ts)
         return self
 
     def read(self, plate):
@@ -255,3 +261,68 @@ def test_plate_given_once_the_car_is_judged_still_counts_if_read_on_arrival():
     story.keeper.passage(Passage("cam", story.ts - 124, USUAL, 0.95, 3))
     assert story.show(CAR, 2).label == "Voiture"
     assert story.history == [("Voiture", True)]
+
+
+WATCHED = SPOT.model_copy(update={"seen_by": ["gate"]})
+DROPS = CAR  # des gouttes lissent le gravier comme une carrosserie
+
+
+def watched(**kwargs):
+    return Story(spot=WATCHED, **kwargs)
+
+
+def test_rain_on_the_lens_is_not_an_arrival():
+    story = watched().show(GRAVEL, 60)
+    for _ in range(5):
+        story.show(DROPS, 300).show(GRAVEL, 30)
+    assert story.history == [] and story.keeper.take_movements() == []
+
+
+def test_a_car_seen_on_its_way_is_told_as_fast_as_before():
+    story = watched().show(GRAVEL, 60).drive().show(GRAVEL, 25).show(CAR, 7)
+    assert story.label == UNIDENTIFIED
+    assert (
+        watched().show(GRAVEL, 60).show(CAR, 2).drive().show(CAR, 5).label == UNIDENTIFIED
+    )  # vue un peu après
+
+
+def test_the_car_that_has_just_left_does_not_vouch_for_the_rain():
+    story = watched().show(CAR, 60).show(GRAVEL, 40).drive().show(GRAVEL, 25).show(DROPS, 120)
+    assert not story.keeper.states[0].occupied
+
+
+def test_an_old_sighting_proves_nothing_but_the_plate_does():
+    story = watched().show(GRAVEL, 60).drive().show(GRAVEL, 60).show(CAR, 100)
+    assert not story.keeper.states[0].occupied
+    assert story.read(USUAL).show(CAR, 10).label == "Voiture"
+
+
+def test_rain_during_a_restart_is_not_an_arrival():
+    first = watched().show(CAR, 60).show(GRAVEL, 60)
+    again = Story(first.repository, WATCHED, first.ts + 30).show(DROPS, 300)
+    assert not again.keeper.states[0].occupied
+    assert again.keeper.states[0].since == first.keeper.states[0].since
+
+
+@pytest.mark.parametrize(("zone", "told"), [([], True), ([[[0, 0], [0.01, 0], [0.01, 0.01]]], False)])
+def test_cars_in_the_street_are_not_on_their_way(zone, told):
+    road = VehicleSightings()
+    frames = [Frame(GRAVEL, 1000.0 + i / 4) for i in range(20)]
+    moving = [[det(Category.VEHICLE, x=40 + 12 * i)] for i in range(20)]
+
+    class Passing(ScriptedDetector):
+        def detect(self, image, *_):
+            return moving.pop(0)
+
+    CameraController(
+        CameraConfig(id="gate", name="Gate", url="x", property_zone=zone), ListSource(frames), Passing(),
+        FakeTransport(), MqttView("b"), Repository(":memory:"), sightings=road,
+    ).run()  # fmt: skip
+    assert (road.last(["gate"]) > 1000) is told
+
+
+def test_an_unknown_camera_is_refused():
+    camera = {"id": "cam", "name": "Cam", "url": "x"}
+    spot = {"id": "a", "name": "A", "box": [0, 0, 0.1, 0.1], "seen_by": ["gate"]}
+    with pytest.raises(ValueError, match="gate"):
+        Config.model_validate({"mqtt": {"host": "h"}, "cameras": [{**camera, "spots": [spot]}]})
