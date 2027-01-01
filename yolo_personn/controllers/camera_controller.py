@@ -27,6 +27,7 @@ from yolo_personn.services.house_reporter import HouseReporter
 from yolo_personn.services.motion import SIZE, MotionDetector
 from yolo_personn.services.mqtt import Transport
 from yolo_personn.services.object_watch import ObjectWatcher
+from yolo_personn.services.pet_check import PetCheck
 from yolo_personn.services.photo_session import PhotoCollector
 from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_area import PlateAreaCollector
@@ -64,6 +65,7 @@ class CameraController:
         alert_photo: bool = False,
         look: VehicleLook | None = None,
         sightings: VehicleSightings | None = None,
+        pet_check: PetCheck | None = None,
     ):
         """`record` : False pour un essai, rien n'est alors enregistré."""
         self.config = self._config = config
@@ -98,7 +100,12 @@ class CameraController:
         self._animal_check = animal_check if config.check_animals else None
         asked = config.check_people or config.confirm_people
         self._people = (
-            PersonFilter(animal_check, config.confirm_people, config.confirm_score)
+            PersonFilter(
+                animal_check,
+                config.confirm_people,
+                config.confirm_score,
+                pet_check if config.check_pet else None,
+            )
             if animal_check and asked
             else None
         )

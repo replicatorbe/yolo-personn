@@ -138,6 +138,8 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
   À réserver aux caméras où l'on voit les gens en entier, car une personne penchée tout près peut ne pas être reconnue. Si
   l'avis est impossible, la personne est annoncée. `confirm_score` (0.1 par défaut) est la confiance demandée : plus haut,
   il écarte aussi un animal vu de dessus, mais finit par rater de vraies personnes. À choisir sur des enregistrements.
+- `check_pet: true`, avec `confirm_people`, écarte aussi votre propre animal, vu de dos ou du dessus. Il faut d'abord le lui
+  apprendre : voir [Apprendre son animal](#apprendre-son-animal).
 - `confirm: [jardin]`, dans une règle d'`alerts`, demande le second avis avant d'alerter pour une personne : des gouttes ou
   des guirlandes, la nuit, trompent le petit modèle mais pas le précis. La question est reposée tant que la présence dure,
   et l'alerte part si l'avis est impossible. Présence et photos ne changent pas. À réserver aux caméras extérieures : de
@@ -151,6 +153,23 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 - Avec `check_people`, un objet pris pour une personne, comme un seau, est écarté tout seul où qu'il soit posé : son cadre ne
   bouge pas et le modèle précis n'y voit jamais personne. Il est annoncé une vingtaine de secondes, une seule fois, puis sa
   place est retenue. Quelqu'un d'immobile mais reconnu par ce modèle, même à peine, reste annoncé.
+
+## Apprendre son animal
+
+Un gros chien vu de dos ou du dessus trompe même le modèle précis. L'application peut apprendre à le reconnaître, à partir de
+photos prises par vos caméras :
+
+1. Activer `photos: [person, animal]` quelques jours sur les caméras concernées : chaque photo est déjà découpée.
+2. Copier les photos de `data/photos` dans deux dossiers : d'un côté l'animal, **y compris celles où il est pris pour une
+   personne**, de l'autre des gens. Il en faut 30 au moins de chaque, et plutôt une centaine.
+3. Varier les gens : debout, penchés, de dos, enfants, en manteau sombre, de jour et de nuit. Ne pas mettre de photo où une
+   personne et l'animal sont ensemble.
+4. Lancer `uv run yolo-personn learn-pet photos/chien photos/gens` (demande `uv sync --extra plates`). La commande dit combien
+   de photos elle reconnaît sans les avoir apprises. Si des gens sont pris pour l'animal, ajouter des photos qui leur ressemblent.
+5. Ajouter `confirm_people: true` et `check_pet: true` aux caméras, puis relancer.
+
+Rien ne quitte l'ordinateur : le résultat est un petit fichier, `data/animal.npz`. Il ne vaut que pour cet animal et ces caméras.
+Dans le doute, la personne est annoncée. À vérifier ensuite : quelqu'un penché sur l'animal peut être pris pour lui un instant.
 
 ## Serveur sans carte graphique
 

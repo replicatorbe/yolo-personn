@@ -18,12 +18,14 @@ from yolo_personn.models.repository import Repository
 from yolo_personn.services.animal_check import ModelCheck
 from yolo_personn.services.detector import Detector, YoloDetector
 from yolo_personn.services.house_reporter import HouseReporter
+from yolo_personn.services.image_encoder import make_encoder
 from yolo_personn.services.mqtt import ConsoleTransport, MqttTransport, Transport
+from yolo_personn.services.pet_check import make_pet_check
 from yolo_personn.services.photo_store import PhotoStore
 from yolo_personn.services.plate_area import PlateAreaCollector
 from yolo_personn.services.plate_session import PlateCollector
 from yolo_personn.services.plate_worker import PlateWorker
-from yolo_personn.services.vehicle_look import make_look
+from yolo_personn.services.vehicle_look import BodyType, VehicleLook
 from yolo_personn.services.video import LiveSource
 from yolo_personn.services.web_server import WebServer
 from yolo_personn.views.home_assistant import house_discovery
@@ -85,7 +87,10 @@ class App:
             )
         self._follows_traffic = any(c.traffic for c in cameras)
         gate_vehicle = next((c.id for c in cameras if c.gate_vehicle), "")
-        look = make_look(config.detector.look_model) if self._follows_traffic or gate_vehicle else None
+        looks, knows_pet = self._follows_traffic or gate_vehicle, any(c.check_pet for c in cameras)
+        encoder = make_encoder(config.detector.look_model) if looks or knows_pet else None
+        look = VehicleLook(BodyType(encoder) if encoder else None) if looks else None
+        pet_check = make_pet_check(encoder, config.detector.pet_model) if knows_pet else None
         sightings = VehicleSightings()
         self._house = HouseReporter(self._transport, view, [c.id for c in cameras])
         self._controllers = {
@@ -105,6 +110,7 @@ class App:
                 animal_check=check,
                 house=self._house,
                 look=look,
+                pet_check=pet_check,
                 alert_photo=config.mqtt.alert_photo,
             )
             for c in cameras

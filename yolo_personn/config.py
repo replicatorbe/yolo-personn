@@ -64,7 +64,8 @@ class DetectorConfig(Model):
     device: str = "auto"
     imgsz: int = Field(640, ge=160)
     check_model: str = "models/yolo26m.pt"  # chargé seulement si une caméra demande un second avis
-    look_model: str = "models/clip-vit-b32-vision-int8.onnx"  # seulement si une caméra demande traffic
+    look_model: str = "models/clip-vit-b32-vision-int8.onnx"  # si une caméra demande traffic ou check_pet
+    pet_model: str = "data/animal.npz"  # appris par la commande learn-pet
 
 
 class ZonesConfig(Model):
@@ -271,6 +272,7 @@ class CameraConfig(CameraSettings):
     check_people: bool = False  # second avis avant d'annoncer une personne
     confirm_people: bool = False  # plus strict : annoncée seulement si le modèle précis la voit aussi
     confirm_score: float = Field(0.1, ge=0.05, le=0.9)  # confiance demandée au modèle précis
+    check_pet: bool = False  # avec confirm_people : écarte aussi l'animal de la maison, appris par learn-pet
     steady_glare: bool = False  # reflets pris pour des personnes
 
     @model_validator(mode="before")
@@ -282,6 +284,12 @@ class CameraConfig(CameraSettings):
             data = {**data, "property_zone": data["alert_zone"]}
             del data["alert_zone"]
         return data
+
+    @model_validator(mode="after")
+    def _pet_needs_confirm(self) -> CameraConfig:
+        if self.check_pet and not self.confirm_people:
+            raise ValueError("check_pet demande confirm_people")
+        return self
 
     @model_validator(mode="after")
     def _decor_boxes(self) -> CameraConfig:

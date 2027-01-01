@@ -19,6 +19,8 @@ from yolo_personn.models.repository import Repository
 from yolo_personn.views.csv_export import write_visits
 from yolo_personn.views.labels import label_fr
 
+MIN_PHOTOS = 30
+
 
 def _run(config: Config, args: argparse.Namespace) -> int:
     from yolo_personn.app import App
@@ -161,6 +163,33 @@ def _passages(config: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def _learn_pet(config: Config, args: argparse.Namespace) -> int:
+    import cv2
+    import numpy as np
+
+    from yolo_personn.services.image_encoder import make_encoder
+    from yolo_personn.services.pet_check import learn, rehearse
+
+    encoder = make_encoder(config.detector.look_model)
+    if encoder is None:
+        raise ConfigError("modèle d'image indisponible : installer l'option « plates »")
+    groups = []
+    for folder in (args.pet, args.people):
+        photos = sorted(p for p in folder.rglob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
+        images = [image for p in photos if (image := cv2.imread(str(p))) is not None]
+        if len(images) < MIN_PHOTOS:
+            raise ConfigError(f"{folder} : {len(images)} photo(s), il en faut {MIN_PHOTOS} au moins")
+        groups.append(np.array([encoder.encode(image) for image in images]))
+    pet, people = groups
+    found, mistaken = rehearse(pet, people)
+    print(f"animal reconnu : {found} photo(s) sur {len(pet)}")
+    print(f"gens pris pour lui : {mistaken} photo(s) sur {len(people)}")
+    path = Path(config.detector.pet_model)
+    learn(pet, people).save(path)
+    print(f"appris dans {path} : ajouter « check_pet: true » aux caméras, puis relancer")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="yolo-personn", description="Détection sur caméras, publiée en MQTT"
@@ -201,6 +230,10 @@ def main(argv: list[str] | None = None) -> int:
     passages.add_argument("--unknown", action="store_true", help="seulement les véhicules non enregistrés")
     passages.add_argument("--csv", type=Path, help="exporter dans un fichier")
     passages.set_defaults(action=_passages)
+    pet = commands.add_parser("learn-pet", help="apprendre à reconnaître l'animal de la maison")
+    pet.add_argument("pet", type=Path, help="dossier de photos découpées de l'animal")
+    pet.add_argument("people", type=Path, help="dossier de photos découpées de personnes")
+    pet.set_defaults(action=_learn_pet)
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

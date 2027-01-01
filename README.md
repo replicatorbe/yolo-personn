@@ -27,8 +27,9 @@ Le reste s'active caméra par caméra, selon ce qu'elle voit :
 
 - Reconnaître les gens. Un habitant compte comme un inconnu.
 - Lire toutes les plaques. De nuit, les phares éblouissent souvent la caméra. Dans le doute, rien n'est enregistré.
-- Ne jamais se tromper. Un chien vu de près et d'en haut passe encore parfois pour une personne. Les réglages
-  qui aident sont dans [Fausses personnes](docs/utilisation.md#fausses-personnes).
+- Ne jamais se tromper. Un chien vu de près et d'en haut passe parfois pour une personne. On peut
+  [lui apprendre le vôtre](docs/utilisation.md#apprendre-son-animal), et d'autres réglages aident :
+  [Fausses personnes](docs/utilisation.md#fausses-personnes).
 
 ## Installation
 
@@ -116,7 +117,7 @@ annoncé, et une voiture garée depuis des heures ne l'est pas.
 | YOLO26n | surveille toutes les caméras |
 | YOLO26m | plus lent et plus précis, donne un second avis quand on le lui demande |
 | fast-alpr | lit les plaques |
-| CLIP | estime le type des véhicules dans la rue |
+| CLIP | estime le type des véhicules dans la rue, et reconnaît votre animal si vous le lui apprenez |
 
 Le code suit une architecture MVC, dans `yolo_personn/` :
 

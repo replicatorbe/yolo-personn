@@ -16,6 +16,7 @@ import numpy as np
 from yolo_personn.models.domain import Box, Category, Detection
 from yolo_personn.services.detector import Detector
 from yolo_personn.services.parking import is_infrared
+from yolo_personn.services.pet_check import PetCheck
 from yolo_personn.services.tracker import MOVING_TTL, Track
 
 log = logging.getLogger(__name__)
@@ -93,13 +94,13 @@ class _Opinion:
     """Avis sur une image, demandé une fois au plus."""
 
     def __init__(self, check: AnimalCheck, image: np.ndarray):
-        self._check, self._image = check, image
+        self._check, self.image = check, image
         self.infrared = is_infrared(image)
 
     @cached_property
     def found(self) -> list[Detection] | None:
         try:
-            return self._check.detect(self._image)
+            return self._check.detect(self.image)
         except Exception:  # sans avis possible, la personne est annoncée
             log.exception("second avis impossible, la personne est annoncée")
             return None
@@ -136,12 +137,20 @@ class PersonFilter:
     puis de temps en temps si la personne reste figée.
 
     `confirm` : plus strict, une personne n'est admise que si ce modèle la voit aussi, avec `score` au moins.
+    `pet` : et que si elle ne ressemble pas à l'animal de la maison, qui trompe aussi ce modèle.
     """
 
-    def __init__(self, check: AnimalCheck, confirm: bool = False, score: float = PERSON):
+    def __init__(
+        self,
+        check: AnimalCheck,
+        confirm: bool = False,
+        score: float = PERSON,
+        pet: PetCheck | None = None,
+    ):
         self._check = check
         self._confirm = confirm
         self._score = score
+        self._pet = pet
         self._people: dict[int, float] = {}  # personnes admises -> dernière vue
         self._refused: dict[int, tuple[float, float]] = {}  # -> premier et dernier avis
         self._doubts: list[tuple[Box, float]] = []
@@ -218,7 +227,8 @@ class PersonFilter:
 
     def _is_someone(self, box: Box, opinion: _Opinion, ts: float) -> bool:
         if self._confirm:
-            return opinion.maybe_someone(box, self._score)
+            seen = opinion.maybe_someone(box, self._score)
+            return seen and not (self._pet and self._pet.is_pet(opinion.image, box))
         return self._is_person(box, opinion.found or [], ts)
 
     def _is_person(self, box: Box, found: list[Detection], ts: float) -> bool:

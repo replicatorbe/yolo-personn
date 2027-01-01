@@ -2,29 +2,21 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
-import logging
-import threading
-import urllib.request
 from pathlib import Path
 
 import cv2
 import numpy as np
 
 from yolo_personn.models.domain import Box
+from yolo_personn.services.image_encoder import ImageEncoder
 
-log = logging.getLogger(__name__)
 DARK = 110  # luminosité médiane de l'image : 138 le jour, moins de 100 la nuit
 DOORS = (0.25, 0.45, 0.75, 0.70)  # carrosserie sans les vitres ni les roues
 BLACK, WHITE = 95, 155
 VIVID, VIVID_SHARE = 95, 0.3
 HUES = ((10, "red"), (35, "yellow"), (85, "green"), (130, "blue"), (165, "purple"), (181, "red"))
-URL = "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx"
-SHA256 = "583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299"
-SIDE = 224
 MARGIN = 0.04
-MEAN, STD = (0.48145466, 0.4578275, 0.40821073), (0.26862954, 0.26130258, 0.27577711)
 
 
 def is_dark(image: np.ndarray) -> bool:
@@ -67,45 +59,14 @@ def color_of(vehicle: np.ndarray) -> str:
     return "black" if light < BLACK else "gray" if light < WHITE else "white"
 
 
-def _fetch(path: Path) -> None:
-    """Modèle public, téléchargé une fois et vérifié ; aucune image n'est envoyée."""
-    log.info("téléchargement du modèle %s", path.name)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with urllib.request.urlopen(URL, timeout=60) as response:
-        data = response.read()
-    if hashlib.sha256(data).hexdigest() != SHA256:
-        raise OSError("modèle téléchargé inattendu")
-    partial = path.with_suffix(".part")
-    partial.write_bytes(data)
-    partial.replace(path)
-
-
 class BodyType:
-    def __init__(self, model: str | Path):
-        import onnxruntime
-
-        path = Path(model)
-        if not path.exists():
-            _fetch(path)
-        options = onnxruntime.SessionOptions()
-        options.intra_op_num_threads = 2
-        self._session = onnxruntime.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+    def __init__(self, encoder: ImageEncoder):
+        self._encoder = encoder
         known = json.loads(Path(__file__).with_name("body_types.json").read_text(encoding="utf-8"))
         self._types, self._vectors = known["types"], np.array(known["vectors"], np.float32)
-        self._lock = threading.Lock()
 
     def of(self, vehicle: np.ndarray) -> str:
-        height, width = vehicle.shape[:2]
-        side = max(height, width)
-        square = np.full((side, side, 3), 114, np.uint8)
-        top, left = (side - height) // 2, (side - width) // 2
-        square[top : top + height, left : left + width] = vehicle
-        small = cv2.resize(square, (SIDE, SIDE), interpolation=cv2.INTER_AREA)
-        pixels = (cv2.cvtColor(small, cv2.COLOR_BGR2RGB).astype(np.float32) / 255 - MEAN) / STD
-        batch = pixels.transpose(2, 0, 1)[None].astype(np.float32)
-        with self._lock:
-            vector = self._session.run(["image_embeds"], {"pixel_values": batch})[0][0]
-        return self._types[int(np.argmax(self._vectors @ vector))]
+        return self._types[int(np.argmax(self._vectors @ self._encoder.encode(vehicle)))]
 
 
 class VehicleLook:
@@ -119,11 +80,3 @@ class VehicleLook:
         if dark or vehicle.size == 0:
             return None, None
         return (self._body.of(vehicle) if self._body else None), color_of(vehicle)
-
-
-def make_look(model: str) -> VehicleLook:
-    try:
-        return VehicleLook(BodyType(model))
-    except (ImportError, OSError) as exc:
-        log.warning("type des véhicules indisponible (%s)", type(exc).__name__)
-        return VehicleLook()
