@@ -94,6 +94,7 @@ cameras:
     check_animals: true     # second avis : photo d'un animal pris pour une personne
     # check_people: true    # second avis avant d'annoncer une personne, là où un animal passe tout près
     # confirm_people: true  # plus strict : annoncée seulement si le modèle précis voit aussi quelqu'un
+    # confirm_score: 0.1    # confiance demandée à ce modèle ; plus haut, il écarte aussi un animal vu de dessus
     # steady_glare: true    # reflets de lampes pris pour des personnes
 
   - id: allee

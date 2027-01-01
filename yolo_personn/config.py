@@ -270,6 +270,7 @@ class CameraConfig(CameraSettings):
     check_animals: bool = False  # second avis sur les photos de personnes
     check_people: bool = False  # second avis avant d'annoncer une personne
     confirm_people: bool = False  # plus strict : annoncée seulement si le modèle précis la voit aussi
+    confirm_score: float = Field(0.1, ge=0.05, le=0.9)  # confiance demandée au modèle précis
     steady_glare: bool = False  # reflets pris pour des personnes
 
     @model_validator(mode="before")

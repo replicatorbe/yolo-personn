@@ -136,12 +136,13 @@ Un sol lisse, ou une voiture jamais garée au même endroit, ne conviennent pas.
 - `confirm_people: true`, plus strict, n'annonce une personne que si le modèle précis la voit aussi au même endroit, même à
   peine, de jour comme en noir et blanc : des sacs, un vélo ou des jouets qui trompent le petit modèle ne donnent plus rien.
   À réserver aux caméras où l'on voit les gens en entier, car une personne penchée tout près peut ne pas être reconnue. Si
-  l'avis est impossible, la personne est annoncée.
+  l'avis est impossible, la personne est annoncée. `confirm_score` (0.1 par défaut) est la confiance demandée : plus haut,
+  il écarte aussi un animal vu de dessus, mais finit par rater de vraies personnes. À choisir sur des enregistrements.
 - `confirm: [jardin]`, dans une règle d'`alerts`, demande le second avis avant d'alerter pour une personne : des gouttes ou
   des guirlandes, la nuit, trompent le petit modèle mais pas le précis. La question est reposée tant que la présence dure,
   et l'alerte part si l'avis est impossible. Présence et photos ne changent pas. À réserver aux caméras extérieures : de
   près, une personne penchée dont la tête est cachée peut ne pas être reconnue.
-- `steady_glare: true` ignore 10 secondes les reflets de lampes, au cadre parfaitement fixe. Une personne immobile est
+- `steady_glare: true` ignore 10 secondes les reflets de lampes et les gouttes de pluie, au cadre parfaitement fixe. Une personne immobile est
   alors signalée plus tard : à éviter sur une caméra qui donne l'alerte.
 
 - `decor` liste les objets fixes, comme une statue, pris pour des personnes. Une détection entièrement dans ce cadre est

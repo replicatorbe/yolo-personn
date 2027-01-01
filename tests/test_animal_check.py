@@ -57,8 +57,8 @@ class Opinions:
         return self.found
 
 
-def watch(opinions, image=COLOUR, confirm=False):
-    tracker, people = Tracker(), PersonFilter(opinions, confirm)
+def watch(opinions, image=COLOUR, confirm=False, score=0.1):
+    tracker, people = Tracker(), PersonFilter(opinions, confirm, score)
 
     def show(ts, x):
         """Quelqu'un marche ; rend vrai s'il est annoncé."""
@@ -266,3 +266,11 @@ def test_presence_is_confirmed_where_asked():
             animal_check=opinions,
         ).run()  # fmt: skip
         assert [e.category for e in repository.events()] == told
+
+
+@pytest.mark.parametrize(("seen", "told"), [(0.2, False), (0.4, True)])
+def test_confirmation_may_ask_for_more_confidence(seen, told):
+    opinions = Opinions()
+    opinions.found = [det(conf=seen)]
+    show = watch(opinions, confirm=True, score=0.3)
+    assert any(show(100 + i / 4, 10 + i) for i in range(8)) is told

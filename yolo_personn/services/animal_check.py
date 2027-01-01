@@ -104,10 +104,10 @@ class _Opinion:
             log.exception("second avis impossible, la personne est annoncée")
             return None
 
-    def maybe_someone(self, box: Box) -> bool:
+    def maybe_someone(self, box: Box, score: float = PERSON) -> bool:
         """Vrai aussi sans avis."""
         return self.found is None or any(
-            d.category is Category.PERSON and d.confidence >= PERSON and d.box.iou(box) >= SAME_IOU
+            d.category is Category.PERSON and d.confidence >= score and d.box.iou(box) >= SAME_IOU
             for d in self.found
         )
 
@@ -135,12 +135,13 @@ class PersonFilter:
     Ce modèle est lent : il n'est consulté qu'au moment d'annoncer quelqu'un, tant qu'il y voit un animal,
     puis de temps en temps si la personne reste figée.
 
-    `confirm` : plus strict, une personne n'est admise que si ce modèle la voit aussi, même à peine.
+    `confirm` : plus strict, une personne n'est admise que si ce modèle la voit aussi, avec `score` au moins.
     """
 
-    def __init__(self, check: AnimalCheck, confirm: bool = False):
+    def __init__(self, check: AnimalCheck, confirm: bool = False, score: float = PERSON):
         self._check = check
         self._confirm = confirm
+        self._score = score
         self._people: dict[int, float] = {}  # personnes admises -> dernière vue
         self._refused: dict[int, tuple[float, float]] = {}  # -> premier et dernier avis
         self._doubts: list[tuple[Box, float]] = []
@@ -217,7 +218,7 @@ class PersonFilter:
 
     def _is_someone(self, box: Box, opinion: _Opinion, ts: float) -> bool:
         if self._confirm:
-            return opinion.maybe_someone(box)
+            return opinion.maybe_someone(box, self._score)
         return self._is_person(box, opinion.found or [], ts)
 
     def _is_person(self, box: Box, found: list[Detection], ts: float) -> bool:
