@@ -151,6 +151,8 @@ class SpotConfig(Model):
     plate: str = ""  # voiture habituelle : garée, elle n'est plus comptée comme un passage
     # caméras du chemin : si aucune n'a vu de voiture, ce n'est sans doute que de la pluie sur l'objectif
     seen_by: list[str] = []
+    # avant un départ, le modèle précis vérifie qu'aucune voiture n'est là : mouillée, elle a le grain du sol
+    check_car: bool = False
 
     @model_validator(mode="after")
     def _ordered(self) -> SpotConfig:

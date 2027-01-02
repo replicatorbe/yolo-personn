@@ -20,6 +20,7 @@ from yolo_personn.models.parking import ParkedPlates, SpotState, VehicleSighting
 from yolo_personn.models.plates import Passage, Vehicle
 from yolo_personn.models.repository import Repository, identify
 from yolo_personn.services.animal_check import AnimalCheck, PersonConfirm, PersonFilter
+from yolo_personn.services.car_check import CarCheck
 from yolo_personn.services.detector import Detector
 from yolo_personn.services.entrance import EntranceWatch
 from yolo_personn.services.gate_vehicle import GateVehicleWatch
@@ -85,7 +86,15 @@ class CameraController:
         self._motion = MotionDetector()
         self._parked = parked or ParkedPlates()
         self._sightings = sightings or VehicleSightings()
-        self._spots = SpotKeeper(config.id, config.spots, self._parked, repository, record, self._sightings)
+        self._spots = SpotKeeper(
+            config.id,
+            config.spots,
+            self._parked,
+            repository,
+            record,
+            self._sightings,
+            CarCheck(animal_check) if animal_check else None,
+        )
         self._objects = [ObjectWatcher(config.id, o, repository, record) for o in config.objects]
         self._traffic = (
             TrafficWatch(config.id, config.traffic.approaching, look or VehicleLook())

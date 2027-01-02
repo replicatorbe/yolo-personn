@@ -106,6 +106,10 @@ la voiture, où chercher la plaque. `box` garde sa taille, car c'est elle qui re
    voiture hors de la rue à 30 secondes près, ou si la plaque a été lue. Sinon elle attend 2 heures. Ces caméras ont besoin
    d'une `property_zone` ou d'une `gate_zone` si elles voient aussi la rue.
 
+8. Si la pluie mouille la voiture elle-même, ajouter `check_car: true` : vues de haut, les gouttes lui donnent le grain du
+   gravier et elle semble partie. Avant d'annoncer un départ, le modèle précis (`check_model`) regarde si une voiture couvre
+   encore la place. Il faut que la caméra la voie assez pour qu'elle soit reconnue.
+
 Une arrivée est annoncée 5 secondes après que la voiture couvre la place, un départ après 15 secondes : le soleil qui voile
 l'objectif imite un départ pendant plusieurs secondes.
 

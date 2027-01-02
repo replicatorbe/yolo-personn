@@ -18,6 +18,7 @@ from yolo_personn.models.parking import (
 )
 from yolo_personn.models.plates import Passage, clean, compatible
 from yolo_personn.models.repository import Repository, identify
+from yolo_personn.services.car_check import CarCheck
 from yolo_personn.services.parking import SpotWatcher
 
 log = logging.getLogger(__name__)
@@ -38,9 +39,10 @@ class SpotKeeper:
         repository: Repository,
         record: bool = True,
         sightings: VehicleSightings | None = None,
+        car_check: CarCheck | None = None,
     ):
         self._camera_id = camera_id
-        self._watchers = [(s, SpotWatcher(s)) for s in spots]
+        self._watchers = [(s, SpotWatcher(s, car_check)) for s in spots]
         self._parked = parked
         self._repository = repository
         self._record = record

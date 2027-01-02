@@ -13,6 +13,7 @@ import numpy as np
 
 from yolo_personn.config import SpotConfig
 from yolo_personn.models.parking import SpotState
+from yolo_personn.services.car_check import CarCheck
 
 WIDTH = 1280  # largeur de référence : le grain dépend de la résolution
 GRAIN = 3.0  # taille du grain mesuré, en pixels : assez large pour ignorer les rainures d'un toit
@@ -68,8 +69,9 @@ def texture(image: np.ndarray, box: tuple[float, float, float, float]) -> float:
 
 
 class SpotWatcher:
-    def __init__(self, config: SpotConfig):
+    def __init__(self, config: SpotConfig, car_check: CarCheck | None = None):
         self._config = config
+        self._car_check = car_check if config.check_car else None
         self.state: SpotState | None = None
         self.grain = 0.0  # dernière mesure, utile pour régler le seuil
         self._candidate: bool | None = None
@@ -147,6 +149,11 @@ class SpotWatcher:
         quick = ARRIVED_S if occupied else LEFT_S
         if ts - since < (quick if sudden else slow):
             return None
+        if not occupied and self._car_check is not None and self._car_check.covers(image, box):
+            if self.state is not None:  # carrosserie mouillée : tout reprendre, puis reposer la question
+                self._candidate = None
+                return None
+            occupied = True
         since = None if self.state is None else since
         self.state = SpotState(
             self._config.id, self._config.name, occupied, since, by_plate=bool(self._config.plate)
